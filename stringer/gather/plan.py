@@ -20,7 +20,10 @@ Every search but the background one: page text on, a domain list, start_date = t
 basic depth. Fewer than 5 results -> retry right away. The two core searches then try once more after
 ~30 s (Nov 27: on 12 saved cases that third try found more only for core searches, 1-3 results -> 20;
 side searches never gained, and a side that stays short gets module 4's follow-up round anyway).
-General mode asks for published dates. Fixtures and live runs add end_date = start + 2 days."""
+General mode asks for published dates. Fixtures and live runs have a window to start + 2 days; the
+searches get it as end_date only once that day is over (search_end): with an end date of today or later
+the news search returns off-topic articles (Nov 28: the LA earthquake, 0 of 20 on topic with it, 17 of 20
+without; the core searches of every live run since Nov 27 were 20 of 20 off topic)."""
 from __future__ import annotations
 
 import datetime as dt
@@ -78,11 +81,19 @@ def day(d: dt.datetime) -> str:
     return d.strftime("%Y-%m-%d")
 
 
+def search_end(end_date: str | None, today: dt.date | None = None) -> str | None:
+    """The end date a search may send: the window's end only when that day is already over (UTC). A live
+    story's window ends today or later, and no article can come from the future, so leaving it out loses
+    nothing; frozen stories, gathered after their window closed, keep theirs."""
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    return end_date if end_date and dt.date.fromisoformat(end_date) < today else None
+
+
 def build_searches(ev: Event, lens: Lens, qs: QuerySet, t: OutletTable,
-                   end_date: str | None) -> list[Search]:
+                   end_date: str | None, today: dt.date | None = None) -> list[Search]:
     core = t.core_domains()
     base = dict(include_raw_content=True, search_depth="basic", start_date=day(ev.start))
-    if end_date:
+    if search_end(end_date, today):
         base["end_date"] = end_date
     out = [Search("q1_core", dict(base, topic="news", query=qs.core, include_domains=core, max_results=20)),
            Search("q2_reworded", dict(base, topic="news", query=qs.reworded, include_domains=core,

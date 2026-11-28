@@ -9,7 +9,7 @@ from ..outlets import OutletTable
 from ..tracing import tracer
 from .clients import Guardian, Tavily
 from .merge import merge, url_key
-from .plan import own_links, run_plan
+from .plan import own_links, run_plan, search_end
 from .queries import QuerySet, model_queries, template_queries
 from .sides import Lens
 from .store import ArticleCache, write_story
@@ -47,7 +47,8 @@ def gather_event(ev: Event, lens: Lens, t: OutletTable, tv: Tavily, g: Guardian,
     meta = {
         "event": ev.as_dict(), "attribution": ATTRIBUTION, "gather_version": VERSION,
         "gathered_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "window": {"start_date": ev.start.strftime("%Y-%m-%d"), "end_date": end_date},
+        "window": {"start_date": ev.start.strftime("%Y-%m-%d"), "end_date": end_date,
+                   "searched_to": search_end(end_date)},     # None: the searches sent no end date
         "lens": {"kind": lens.kind, "source": lens.source, "reason": lens.reason, "flags": list(lens.flags),
                  "sides": [{"side_id": s.side_id, "label": s.label, "outlet_ids": s.outlet_ids}
                            for s in lens.sides],

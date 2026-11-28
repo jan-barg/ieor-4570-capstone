@@ -122,7 +122,7 @@ def search_again(tv, ev: Event, s: dict, meta: dict, t: OutletTable, articles: l
         qid = f"q6_followup_{side['side_id']}_{topic}"
         p = dict(include_raw_content=True, search_depth="basic", start_date=plan.day(ev.start), topic=topic,
                  query=q, include_domains=hosts, max_results=SEARCH_MAX)
-        if end:
+        if plan.search_end(end):              # never an end date of today or later (plan.search_end)
             p["end_date"] = end
         if topic == "general":
             p["include_published_date"] = True

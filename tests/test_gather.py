@@ -433,3 +433,19 @@ def test_coverage_report_on_fake_freeze(tmp_path, monkeypatch, t):
     assert ev["lens"] == "world" and set(ev["sides"]) == {"ukraine", "russia"}
     assert ev["all"]["articles"] > 10 and rep["gather"][0]["credits"] == len(tv.calls)
     assert any((tmp_path / "reports").glob("*.md"))
+
+
+# --- the end date: only once that day is over (Nov 28: with one of today or later the news search was off topic) ---
+def test_an_end_date_is_sent_only_once_that_day_is_over():
+    today = dt.date(2026, 11, 28)
+    assert plan.search_end("2026-11-27", today) == "2026-11-27"
+    assert plan.search_end("2026-11-28", today) is None and plan.search_end("2026-11-30", today) is None
+    assert plan.search_end(None, today) is None
+
+
+def test_a_live_storys_searches_send_no_end_date_and_a_frozen_storys_keep_theirs(t):
+    ev, lens = event(), lens_for(t, "us", "us_left", "us_right")
+    live = plan.build_searches(ev, lens, qs_for(ev, lens), t, "2026-11-30", today=dt.date(2026, 11, 28))
+    assert all("end_date" not in s.params for s in live if s.qid != "q9_background")
+    frozen = plan.build_searches(ev, lens, qs_for(ev, lens), t, "2026-11-19", today=dt.date(2026, 11, 28))
+    assert all(s.params["end_date"] == "2026-11-19" for s in frozen if s.qid != "q9_background")

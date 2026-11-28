@@ -148,3 +148,15 @@ def test_live_event_start_is_its_first_source():
     e.pop("sources")
     assert from_live(e).start == dt.datetime(2026, 11, 23, 23, 40, tzinfo=dt.timezone.utc)
     json.dumps(ev.as_dict())
+
+
+def test_a_live_storys_follow_up_search_sends_no_end_date(t, tmp_path):
+    """The window of a story from today ends in the future; with that end date the search is off topic."""
+    import datetime as dt
+    m = meta()
+    today = dt.datetime.now(dt.timezone.utc).date()
+    m["window"] = {"start_date": today.isoformat(), "end_date": (today + dt.timedelta(days=2)).isoformat()}
+    tv = FakeTavily(extract_text=0, search_results=2, raw_dir=str(tmp_path))
+    balance.followup(m, pool(), t, tv)
+    body = [c[1] for c in tv.calls if c[0] == "/search"][0]
+    assert "end_date" not in body
