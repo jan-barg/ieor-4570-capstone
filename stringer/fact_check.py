@@ -295,11 +295,24 @@ def _parse(text: str) -> list | None:
     return d["claims"] if isinstance(d, dict) and isinstance(d.get("claims"), list) else None
 
 
+OWN_VOICE_STARTS = ("the outlet", "the article", "the author", "unnamed")
+
+
+def named_only(s) -> str:
+    """The named speakers in a who-says list, without the article's own voice: "Netanyahu; the outlet" ->
+    "Netanyahu", "the outlet" -> "". A merged claim lists every speaker, "the outlet" among them when some
+    articles state it on their own authority (brief_merge); that placeholder is no one to credit. Before Nov 28
+    it reached the writer as a source to name ("say with source: Netanyahu; the outlet"), the writer named one
+    real outlet for it, France 24, over a sentence France 24 only half reported, and the line check stopped the
+    video. 16 of 1,413 say-with-source claims in the saved stories carried it."""
+    parts = [x.strip() for x in str(s or "").split(";")]
+    keep = [x for x in parts if x and x.lower() not in OWN_VOICE and not x.lower().startswith(OWN_VOICE_STARTS)]
+    return "; ".join(dict.fromkeys(keep))
+
+
 def _speaker(s) -> str:
     """The judge's speaker, or "" when it names the article's own voice (the outlet is named by rule c)."""
-    s = str(s or "").strip()[:200]
-    low = s.lower()
-    return "" if low in OWN_VOICE or low.startswith(("the outlet", "the article", "the author", "unnamed")) else s
+    return named_only(str(s or "").strip()[:200])
 
 
 def _verdicts(rows: list, items: list[dict], labels: dict) -> dict:
@@ -494,8 +507,7 @@ def apply(sf: dict, facts: list[dict], pw: dict, judged: dict | None, *, model: 
         if c["status"] != "pending":
             continue
         v, check = verdicts[c["id"]], c["check"]
-        who = (c.get("who_says") or "").strip()
-        named = who if who.lower() not in OWN_VOICE else ""
+        named = named_only(c.get("who_says"))
         rules, reasons = [], []
         if v["verdict"] == "needs a name":
             rules.append("a")

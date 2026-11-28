@@ -1,3 +1,4 @@
+import pytest
 """Module 6: the fact check. Made-up stories only; the model is a fake."""
 import json
 import threading
@@ -241,6 +242,27 @@ def test_a_card_shows_who_the_reader_says_is_speaking_but_not_the_outlet():
     msgs, labels = fact_check.messages_for({"title": "t", "summary": "s"}, items)
     text = json.dumps(msgs)
     assert "K1 (said by: Zelenskyy): " in text and "K2: " in text and "said by: the outlet" not in text
+
+
+@pytest.mark.parametrize("who, named", [
+    ("Netanyahu; the outlet", "Netanyahu"),
+    ("the outlet; Police; the article", "Police"),
+    ("Police; the mayor", "Police; the mayor"),
+    ("the outlet", ""), ("", ""), (None, ""),
+    ("Police; Police; unnamed officials", "Police"),
+])
+def test_only_named_speakers_are_credited_never_the_articles_own_voice(who, named):
+    assert fact_check.named_only(who) == named
+
+
+def test_a_claim_said_by_a_speaker_and_by_outlets_on_their_own_is_credited_to_the_speaker():
+    # Nov 28, live: "Netanyahu; the outlet" reached the writer as the source to name; it named France 24 for
+    # "the outlet", over a sentence France 24 only half reported, and the line check stopped the video.
+    _, out = run([claim("C1", "The mayor said the bridge will reopen.", "a_n1#2", conflicts=["C2"],
+                        who="the mayor; the outlet"),
+                  claim("C2", "The bridge will stay shut.", "a_s1#1", conflicts=["C1"])])
+    c = out["claims"][0]
+    assert c["status"] == "say with source" and c["attribute_to"] == "the mayor"
 
 
 def test_rule_b_low_and_unrated_sources_name_the_outlet():

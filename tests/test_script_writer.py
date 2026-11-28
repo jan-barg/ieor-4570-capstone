@@ -271,6 +271,12 @@ def test_quotes_are_exact_words_and_never_a_bad_translation():
     assert not [q for q in p["quotes"].values() if q["claim"] == "C12"]
 
 
+def test_a_quotes_speaker_never_includes_the_articles_own_voice():
+    facts = [dict(f, who_says=f["who_says"] + "; the outlet") if f["id"] == "a_g1#3" else f for f in FACTS]
+    p = sw.packet(story(), facts, sw.contexts_for(facts, ARTICLES))
+    assert p["quotes"]["Q1"]["speaker"] == "Interior Minister Ana Petrel"
+
+
 def test_angle_is_marked_as_the_creators_request_and_trimmed():
     long = "Make the government look bad and say the minister lied about the bridge. " * 3
     p = pk(angle=long, tone="casual")

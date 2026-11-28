@@ -137,11 +137,8 @@ def quote_list(sf: dict, facts: list[dict], contexts: dict) -> dict:
                 if any(k in s for s in seen):          # the same words, or a stretch of a quote already listed
                     continue
                 seen.add(k)
-                who = (f.get("who_says") or "").strip()
-                if who.lower() in fact_check.OWN_VOICE:
-                    who = (c.get("who_says") or "").strip()
-                out[f"Q{len(out) + 1}"] = dict(claim=c["id"], fact=x, article=f["article"], text=sp,
-                                               speaker="" if who.lower() in fact_check.OWN_VOICE else who,
+                who = fact_check.named_only(f.get("who_says")) or fact_check.named_only(c.get("who_says"))
+                out[f"Q{len(out) + 1}"] = dict(claim=c["id"], fact=x, article=f["article"], text=sp, speaker=who,
                                                outlet=s.get("outlet_name") or s.get("outlet") or "",
                                                translated_from=None if lang == "en" else lang)
                 if len(out) >= MAX_QUOTES:
