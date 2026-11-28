@@ -79,6 +79,9 @@ class Job:
     # the beats a window fits under, the storyboard (it picks one), then the drawing
     def _plan(self, beats: list[dict]) -> dict | None:
         try:
+            if not box.available():          # no node or no headless Chrome here: fall back before paying for a drawing
+                self._no_beat = "no box: node or the box's headless Chrome is missing (render/anim/box.mjs browserPath)"
+                return None
             idx, why = steps.candidates(beats)
             if not idx:
                 self._no_beat = why

@@ -20,6 +20,14 @@ from test_video import geo, no_portraits  # noqa: F401  (module 8's fixtures: an
 
 HAS_FFMPEG = tv.HAS_FFMPEG
 needs_box = pytest.mark.skipif(not box.available(), reason="no node or headless Chrome for the box")
+needs_node_modules = pytest.mark.skipif(not (shutil.which("node") and (box.RENDER / "node_modules").exists()),
+                                        reason="no node or render/node_modules")
+
+
+@pytest.fixture(autouse=True)
+def box_here(monkeypatch):
+    """The job tests stand in for the box (fake_box), so they run on a machine without its Chrome too."""
+    monkeypatch.setattr(animation.box, "available", lambda: True)
 
 CODE = """function draw(k, p, cues) {
   k.ctx.fillStyle = k.pal.sky; k.ctx.fillRect(0, 0, k.W, k.H);
@@ -309,6 +317,30 @@ def test_nothing_runs_or_is_paid_until_the_beats_are_given_or_with_no_beat_to_ho
     assert job.finish(narration(plain, tmp_path), tmp_path / "b") is None
     rec = json.loads((tmp_path / "b" / "animation.json").read_text())
     assert log == [] and rec["usd"] == 0 and "no beat is a shot a window fits under" in rec["fallback"]
+
+
+def test_without_the_boxs_chrome_nothing_is_paid_and_the_beat_keeps_its_shot(tmp_path, monkeypatch):
+    log = []
+    monkeypatch.setattr(animation.box, "available", lambda: False)
+    beats = tv.checked()["beats"]
+    job = animation.start(tv.packet()["text"], tv.packet()["claims"], complete=fake_complete(log=log), cache=None)
+    job.place(beats)
+    assert job.finish(narration(beats, tmp_path), tmp_path / "out") is None
+    rec = json.loads((tmp_path / "out" / "animation.json").read_text())
+    assert log == [] and rec["usd"] == 0 and rec["fallback"].startswith("no box")
+
+
+@needs_node_modules
+def test_the_box_finds_remotions_headless_shell_without_a_deep_import():
+    # Nov 28: on Cloud Run a bare import of @remotion/renderer/dist/... threw (the package's "exports" map hides
+    # dist/), so every animation fell back with "no headless Chrome found". This runs the lookup the cloud uses,
+    # not the Mac's copy; the file itself need not be downloaded here.
+    import subprocess
+    r = subprocess.run(["node", "--input-type=module", "-e",
+                        "import('./anim/box.mjs').then((m) => console.log(JSON.stringify(m.remotionShell())))"],
+                       cwd=box.RENDER, capture_output=True, text=True, timeout=30)
+    found = json.loads(r.stdout.strip() or "null")
+    assert found and ".remotion" in found and Path(found).name in ("chrome-headless-shell", "headless_shell")
 
 
 def test_a_drawing_not_ready_by_the_deadline_is_late(tmp_path):

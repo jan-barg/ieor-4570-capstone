@@ -43,13 +43,24 @@ export function browserPath() {
   if (process.env.BOX_CHROME) return process.env.BOX_CHROME;
   const mac = path.join(os.homedir(), 'Library/Caches/stringer-render-test/chrome-headless-shell-mac-arm64/chrome-headless-shell');
   if (process.platform === 'darwin' && fs.existsSync(mac)) return mac;
+  const p = remotionShell();
+  return p && fs.existsSync(p) ? p : null;
+}
+
+// Where Remotion keeps the headless shell `npx remotion browser ensure` downloaded (under render/node_modules/.remotion;
+// Remotion finds that folder from the working folder, which box.py sets to render/). The package's "exports" map hides
+// dist/, so a bare deep import throws ERR_PACKAGE_PATH_NOT_EXPORTED (Nov 28: on Cloud Run every animation fell back
+// with "no headless Chrome found"; on the Mac the copy above answered first, so it never showed). Loading the file by
+// its path is allowed. Null when the package is missing.
+export function remotionShell() {
   try {
     const require = createRequire(import.meta.url);
-    const f = require('@remotion/renderer/dist/browser/BrowserFetcher.js');
-    const p = f.getRevisionInfo('headless-shell').executablePath;
-    if (p && fs.existsSync(p)) return p;
-  } catch (e) { /* fall through */ }
-  return null;
+    const dir = path.dirname(require.resolve('@remotion/renderer/package.json'));
+    const f = require(path.join(dir, 'dist', 'browser', 'BrowserFetcher.js'));
+    return f.getRevisionInfo('headless-shell').executablePath || null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function chromeArgs(profile, sandbox) {
