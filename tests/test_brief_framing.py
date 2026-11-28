@@ -180,3 +180,51 @@ def test_the_first_prompt_stays_runnable():
     import pytest
     with pytest.raises(ValueError):
         brief_framing_eval.BriefFramingEval(prompt="frame-9")
+
+
+import pytest
+
+
+@pytest.mark.parametrize("text,want", [
+    ("Side A's outlets describe the minister as a reformer.", "N Daily and N Post describe the minister as a reformer."),
+    ("Side A presents the storm as the cause.", "Coverage from N Daily and N Post presents the storm as the cause."),
+    ("It blames the storm, whereas side B blames neglect.", "It blames the storm, whereas coverage from S Times blames neglect."),
+    ("None of the 2 side B articles we read report it.", "None of the 2 articles from S Times we read report it."),
+    ("Side B's extra material covers the repairs.", "S Times’s extra material covers the repairs."),
+    ("The side A outlets lead with it; sides A and B agree on the date.", "N Daily and N Post lead with it; both sides agree on the date."),
+    ("On one side a crowd gathered.", "On one side a crowd gathered."),              # English, not a letter
+])
+def test_side_letters_become_the_sides_outlets_in_every_saved_form(text, want):
+    assert brief_framing.name_sides(text, {"A": "N Daily and N Post", "B": "S Times"}) == want
+
+
+def test_a_point_that_says_side_a_is_retried_and_code_names_the_outlets_if_it_stays():
+    lettered = json.loads(json.dumps(GOOD))
+    lettered["side_a"]["points"][0]["point"] = "Side A's outlets frame the failure as southern sabotage."
+    fake = Fake(lettered, lettered)
+    f = frame(fake)
+    assert f["side_letters_first"] == 1 and f["calls"] == 2 and not f["retried_quotes"]
+    note = fake.calls[1][1][-1]["content"]
+    assert "Side A's outlets frame" in note and "letters viewers never see" in note and "dictatorship" not in note
+    assert f["sides"][0]["points"][0]["point"] == "N Daily and N Post frame the failure as southern sabotage."
+    assert f["side_letters_named"] == 1
+    f = frame(Fake(lettered, GOOD))                                            # the retry fixes it
+    assert f["sides"][0]["points"][0]["point"] == GOOD["side_a"]["points"][0]["point"] and f["side_letters_named"] == 0
+
+
+def test_bad_quotes_and_side_letters_share_one_retry():
+    both = json.loads(json.dumps(GOOD))
+    both["side_a"]["points"][1]["quotes"][0]["words"] = "dictatorship"
+    both["side_b"]["points"][0]["point"] = "Side B leads with the storm and the closure."
+    fake = Fake(both, GOOD)
+    f = frame(fake)
+    note = fake.calls[1][1][-1]["content"]
+    assert f["calls"] == 2 and "dictatorship" in note and "Side B leads" in note and note.count("JSON only") == 1
+    assert f["quotes_bad_first"] == 1 and f["side_letters_first"] == 1 and f["side_letters_named"] == 0
+
+
+def test_the_prompt_says_the_letters_are_never_seen():
+    fake = Fake(GOOD)
+    frame(fake)
+    assert brief_framing.VERSION == "frame-3" and 'never write "side A"' in fake.calls[0][1][0]["content"]
+    assert 'never write "side A"' not in brief_framing.SYSTEM_2

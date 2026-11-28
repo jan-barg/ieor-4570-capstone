@@ -17,6 +17,8 @@ Rules (system map, module 5, step 4; decided Nov 24-25):
   dropped, and a point left with no good quote is dropped.
 - The model sees no outlet names in the claims list, only in the article list, so it can name an
   outlet when a point rests on one article.
+- A point never says "side A" or "side B" (frame-3, Nov 28): those letters only label the lists. A point
+  that does is named in the same one retry; if it still does, code puts the side's outlet names in.
 
     frame_story(sides, step1, articles, event, complete, model=...) -> the step 4 part of the Story File
 """
@@ -28,14 +30,17 @@ import re
 from . import brief_read
 from .brief_read import headline, norm, shown_text
 
-VERSION = "frame-2"       # frame-2: the claims are marked as our summaries, never to quote (frame-1 quoted them
+VERSION = "frame-3"       # frame-3 (Nov 28): a point never calls a side "side A" or "side B" (the letters only label the lists;
+                          #          frame-2 did it in 62 of 240 saved points and the writer read them out in the Costa Rica
+                          #          video); such a point is retried with the bad quotes, and code names the outlets if it stays
+                          # frame-2: the claims are marked as our summaries, never to quote (frame-1 quoted them
                           #          for about half of its 57 bad quotes); one word-list item per quote; limit
                           #          4,000 tokens (the longest frame-1 answer was 1,304). Code (both versions):
                           #          "a; b" is checked as two quotes, a quote found in another article of the same
                           #          side counts for that article, CJK text matches without word boundaries
 MAX_POINTS = 3            # per side
 MAX_CLAIMS = 12           # claims only that side reports, shown per side (most independent sources first)
-MAX_TOKENS = {"frame-1": 8000, "frame-2": 4000}   # version -> answer limit
+MAX_TOKENS = {"frame-1": 8000, "frame-2": 4000, "frame-3": 4000}   # version -> answer limit
 CALL_TIMEOUT_S = 300
 KINDS = ("word choice", "emphasis", "voices", "blame or credit")
 
@@ -63,13 +68,65 @@ SYSTEM_2 = SYSTEM.replace(
     "item per quote; don't join items),")
 assert SYSTEM_2 != SYSTEM and SYSTEM_2.count("never quote them") == 1 and SYSTEM_2.count("one word-list item") == 1
 
-PROMPTS = {"frame-1": SYSTEM, "frame-2": SYSTEM_2}
+SYSTEM_3 = SYSTEM_2.replace(
+    "Describe, don't judge which side is right.",
+    "Describe, don't judge which side is right. The letters A and B only label the lists and articles here; viewers never "
+    "see them, so never write \"side A\" or \"side B\": name the outlets (\"The Daily Post and The Ledger call it ...\") or "
+    "say who they are in a few words (\"Government outlets lead with ...\").")
+assert SYSTEM_3 != SYSTEM_2 and SYSTEM_3.count("never write") == 1
+
+PROMPTS = {"frame-1": SYSTEM, "frame-2": SYSTEM_2, "frame-3": SYSTEM_3}
 
 
 RETRY_JSON = brief_read.RETRY_JSON
 RETRY_QUOTES = ("These quotes are not word for word in the article you named:\n{bad}\n"
                 "Copy each quote exactly as it appears in that article's headline, opening or word list, or "
                 "replace it with one that does. Answer again for both sides, with JSON only.")
+RETRY_LETTERS = ("These points call a side \"side A\" or \"side B\", letters viewers never see:\n{points}\n"
+                 "Name the outlets or say who they are in a few words instead.")
+RETRY_END = "Answer again for both sides, with JSON only."
+
+
+# ---- side letters: "side A" and "side B" are our labels for the lists, never words a viewer reads -----------------
+
+SIDE_LETTERS = re.compile(r"\b[Ss]ides?\s+[AB]\b")       # the letter must be a capital: "one side a crowd" is English
+_BOTH = re.compile(r"\b(?:[Tt]he\s+)?[Ss]ides\s+A\s+and\s+B\b")
+_GROUP = re.compile(r"\b(?:[Tt]he\s+)?[Ss]ide\s+([AB])(?:'s|’s)?\s+(outlets|media|articles|reports|coverage)\b")
+_OWNS = re.compile(r"\b(?:[Tt]he\s+)?[Ss]ide\s+([AB])(?:'s|’s)")
+_BARE = re.compile(r"\b(?:[Tt]he\s+)?[Ss]ide\s+([AB])\b")
+
+
+def has_side_letters(text: str) -> bool:
+    return bool(SIDE_LETTERS.search(text or ""))
+
+
+def outlet_names(names) -> str:
+    """"The Daily Post", "The Daily Post and The Ledger", "A, B and C"."""
+    n = [x for x in dict.fromkeys(names or []) if x]
+    return " and ".join(n) if len(n) < 3 else ", ".join(n[:-1]) + " and " + n[-1]
+
+
+def name_sides(text: str, names: dict) -> str:
+    """The last resort when a model still writes "side A" or "side B" after being told not to: each becomes
+    that side's outlets, so the sentence stays grammatical in the forms the saved stories use.
+    names: {"A": "The Daily Post and The Ledger", "B": ...}.
+      "Side A's outlets describe ..." -> "The Daily Post and The Ledger describe ..."
+      "none of the 2 side B articles"  -> "none of the 2 articles from Radio North"
+      "Side A relies on ..."           -> "Coverage from The Daily Post and The Ledger relies on ..."
+      "Side A's extra material"        -> "The Daily Post and The Ledger’s extra material"
+      "sides A and B"                  -> "both sides" """
+    if not has_side_letters(text):
+        return text
+    who = lambda g: names.get(g) or ("one side" if g == "A" else "the other side")
+
+    def put(m, new):                       # capitalize at the start of a sentence
+        start = m.start() == 0 or re.search(r"[.!?:]\s*$", m.string[:m.start()])
+        return new[:1].upper() + new[1:] if start else new
+    text = _BOTH.sub(lambda m: put(m, "both sides"), text)
+    text = _GROUP.sub(lambda m: put(m, who(m.group(1)) if m.group(2).lower() in ("outlets", "media")
+                                     else f"{m.group(2)} from {who(m.group(1))}"), text)
+    text = _OWNS.sub(lambda m: put(m, who(m.group(1)) + "’s"), text)
+    return _BARE.sub(lambda m: put(m, f"coverage from {who(m.group(1))}"), text)
 
 
 def schema_for(labels: dict) -> dict:
@@ -240,7 +297,8 @@ def frame_story(sides: dict, step1: dict, articles: list[dict], event: dict, com
     """Step 4 for one story: step 3's output with "framing" added."""
     out = dict(sides)
     res = dict(version=prompt, kind=(sides.get("sides") or {}).get("kind"), sides=[], skipped=[], calls=0,
-               retried_quotes=False, quotes_bad_first=0, quotes_dropped=0, points_dropped=0, error=None, call_errors=[])
+               retried_quotes=False, quotes_bad_first=0, quotes_dropped=0, points_dropped=0, side_letters_first=0,
+               side_letters_named=0, error=None, call_errors=[])
     out["framing"] = res
     s = sides.get("sides") or {}
     if s.get("kind") != "two sides":
@@ -265,19 +323,26 @@ def frame_story(sides: dict, step1: dict, articles: list[dict], event: dict, com
         res["error"] = "no usable answer after one retry" + (f" ({errs[-1]})" if errs else "")
         return out
     pts, bad = _check(d, groups, labels, hays)
-    res["quotes_bad_first"] = len(bad)
-    if bad:                                    # one retry naming the bad quotes; keep the better answer
-        res["retried_quotes"] = True
-        note = RETRY_QUOTES.format(bad="\n".join(f"- {lab or 'no article named'}: {w[:200]}" for lab, w in bad[:20]))
+    lettered = lambda P: [p["point"] for ps in P.values() for p in ps if has_side_letters(p["point"])]
+    res["quotes_bad_first"], res["side_letters_first"] = len(bad), len(lettered(pts))
+    if bad or lettered(pts):                   # one retry naming the bad quotes and lettered points; keep the better answer
+        res["retried_quotes"] = bool(bad)
+        note = ""
+        if bad:
+            note = RETRY_QUOTES.format(bad="\n".join(f"- {lab or 'no article named'}: {w[:200]}" for lab, w in bad[:20]))
+        if lettered(pts):
+            note = note.replace(RETRY_END, "").strip() + ("\n\n" if note else "") + \
+                RETRY_LETTERS.format(points="\n".join(f"- {x[:300]}" for x in lettered(pts))) + "\n" + RETRY_END
         again = msgs + [{"role": "assistant", "content": json.dumps(d, ensure_ascii=False)}, {"role": "user", "content": note}]
-        d2, n2, errs2 = _ask(complete, again, params, f"{name} retry quotes", keys)
+        d2, n2, errs2 = _ask(complete, again, params, f"{name} retry " + ("quotes" if bad else "side letters"), keys)
         res["calls"] += n2
         res["call_errors"] += errs2
         if d2 is not None:
             pts2, bad2 = _check(d2, groups, labels, hays)
             good = lambda P: sum(q["ok"] for ps in P.values() for p in ps for q in p["quotes"])
-            if len(bad2) < len(bad) and good(pts2) >= good(pts):
+            if (len(bad2), len(lettered(pts2))) < (len(bad), len(lettered(pts))) and good(pts2) >= good(pts):
                 pts, bad = pts2, bad2
+    names = {g: outlet_names(outlets.get(a["id"]) for a in grp["articles"]) for g, grp in groups.items()}
     for g, grp in groups.items():
         kept = []
         for p in pts.get(g) or []:
@@ -287,7 +352,9 @@ def frame_story(sides: dict, step1: dict, articles: list[dict], event: dict, com
                 res["points_dropped"] += 1
                 continue
             arts = list(dict.fromkeys(q["article"] for q in ok))
-            kept.append(dict(point=p["point"], kind=p["kind"], articles=arts, outlets=len({outlets.get(a) for a in arts}),
+            point = name_sides(p["point"], names)
+            res["side_letters_named"] += point != p["point"]
+            kept.append(dict(point=point, kind=p["kind"], articles=arts, outlets=len({outlets.get(a) for a in arts}),
                              quotes=[dict(article=q["article"], outlet=outlets.get(q["article"]), words=q["words"],
                                           words_en=q["words_en"]) for q in ok]))
         res["sides"].append(dict(side_id=grp["side_id"], label=grp["label"], articles=len(grp["articles"]), points=kept))

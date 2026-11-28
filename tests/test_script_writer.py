@@ -255,8 +255,9 @@ def test_packet_has_every_kept_claim_and_how_to_say_it():
     assert "C4 (earlier) -> C5 (later)" in t
     assert "developing" in t and "Details may still change." in t
     assert "A1 · side A · emphasis" in t and "B1 · side B" in t
-    assert "BS1 · claim C3 · none of the 1 side A articles" in t
-    assert "4 articles in all: 1 from side A" in t and "1 from elsewhere" in t
+    assert 'BS1 · claim C3 · none of the 1 articles we read from "Pro-government (Lorne state outlets)" report it' in t
+    assert '4 articles in all: 1 from "Pro-government (Lorne state outlets)", 2 from "Opposition' in t and "1 from elsewhere" in t
+    assert "from side A" not in t and "side A articles" not in t              # no letters to copy into a line
     assert p["closing_numbers"] >= {"4", "1", "2"}
     assert p["has_sides"] and p["developing"] and not p["no_divide"]
 
@@ -681,3 +682,49 @@ def test_credits_name_each_label_source_with_its_licence():
                       "State media labels: State Media Monitor 2026 (CC BY 4.0)", "Outlet reliability: Lin et al. 2023"]
     other = sw.credits(sf, {"two_sided": True, "letters": {"made_up_a": "A", "made_up_b": "B"}})
     assert not any("AllSides" in c for c in other) and other[-2:] == us[-2:]       # every run reads these two
+
+
+# ---- "side A" and "side B" are never heard or seen (Nov 28: the Costa Rica video read them out) -----------
+
+SIDES_LETTERED = ("[sideA Side A outlets lead with the repair plan and the minister's promise.] "
+                  "[sideB Opposition outlets lead with the flooded homes and the deaths.]")
+
+
+def test_side_letters_heard_or_seen_are_a_problem_and_plain_words_are_not():
+    b = good_beats()
+    b[7]["say"] = SIDES_LETTERED
+    b[6]["title"] = "Side B reports the closure"                               # on screen
+    assert [x["beat"] for x in check(b) if x["rule"] == "side letters"] == [7, 8]
+    b = good_beats()
+    b[6]["say"] = b[6]["say"].replace("Floodwater closed", "On one side a crowd watched as floodwater closed")
+    assert [x for x in check(b) if x["rule"] == "side letters"] == []
+
+
+def test_a_line_that_keeps_side_a_after_the_fix_round_gets_the_sides_outlet_names():
+    b = good_beats()
+    b[7]["say"] = SIDES_LETTERED
+    fake = Fake([answer(b), answer(b)])
+    s = write(fake)
+    fix = [c for c in fake.calls if c["name"] == "script fix"][0]["messages"][-1]["content"]
+    assert "(side letters)" in fix and 'never "side A"' in fix
+    assert s["side_letters_named"] == [8] and not s.get("no_video")
+    sides = [x for x in s["beats"] if x["shot"] == "sides"][0]
+    assert sides["voice"].startswith("Lorne State News lead with the repair plan") and "Side A" not in sides["say"]
+    fake = Fake([answer(b), answer()])                                          # the fix round fixes it
+    s = write(fake)
+    assert s["side_letters_named"] == [] and s["fix_round"]
+
+
+def test_points_saved_before_the_rule_lose_their_letters_before_the_writer_sees_them():
+    sf = story()
+    sf["perspectives"][0]["points"][0]["point"] = "Side A's outlets lead with the repair plan, unlike side B."
+    p = sw.packet(sf, FACTS, sw.contexts_for(FACTS, ARTICLES))
+    assert p["points"]["A1"]["point"] == ("Lorne State News lead with the repair plan, unlike coverage from Tormac Daily "
+                                         "and Nordblatt.")
+    assert "Side A's" not in p["text"]
+
+
+def test_the_prompt_says_the_letters_are_never_heard_or_seen():
+    t = sw.system_prompt()
+    assert 'Never say or show "side A" or "side B"' in t and "none of the 2 opposition articles we read" in t
+    assert "side B articles" not in t and sw.VERSION == "script-3"

@@ -11,11 +11,12 @@ How one script is made:
      the numbers the closing line may use; the tone; the creator's angle, marked as their request.
   2. write (one model call, the answer's shape enforced, one retry for an unusable answer).
   3. checks: code rules (order, word budget, ids, blanks, marks, the source named, the closing numbers,
-     the on-screen check in shots.py); the line check (the fact check's model reads each line with its
+     the on-screen check in shots.py, no "side A"/"side B" heard or seen); the line check (the fact check's model reads each line with its
      claims' quotes in context: backed / needs a name / not backed); the loaded-words check (another
      model reads the narration with the claim wording rules).
   4. one fix round: every problem goes back to the writer, which answers with the whole script again.
-  5. cuts (code): a beat that still fails is cut; one whose only problem is on-screen text becomes a
+  5. cuts (code): a beat that still says "side A" or "side B" gets that side's outlet names instead (the
+     letters only tag the file's lists); a beat that still fails otherwise is cut; one whose only problem is on-screen text becomes a
      headline card. If that would cut the hook, the sides beat or the closing, or leaves the script
      under the word floor, there is no video and a flag says why.
   6. code adds what the writer never writes: the "Developing" tag, the sources card, the credits.
@@ -34,10 +35,12 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import brief_read, fact_check, shots, story_file
+from . import brief_framing, brief_read, fact_check, shots, story_file
 from .outlets import LOW_RELIABILITY
 
-VERSION = "script-2"   # script-2 (Nov 26): the line check accepts a checked claim's own wording (Jan: "Yes, loosen it")
+VERSION = "script-3"   # script-3 (Nov 28): never "side A"/"side B" aloud or on screen (rule, check, last-resort rename;
+                       #   the Costa Rica video read them out); the file gives the closing and blindspot lines with labels
+                       # script-2 (Nov 26): the line check accepts a checked claim's own wording (Jan: "Yes, loosen it")
 MAX_TOKENS = 48000          # the answer is 2,000-4,000 tokens, but thinking counts toward this: Haiku used all of 16,000 (Nov 26)
 LINE_MAX_TOKENS = 32000
 WORDS_MAX_TOKENS = 8000
@@ -149,15 +152,27 @@ def quote_list(sf: dict, facts: list[dict], contexts: dict) -> dict:
 def side_points(sf: dict) -> dict:
     """{"A1": {...}}: how each side tells it, from the file's points (module 5, step 4)."""
     letters = _letters(sf)
+    names = side_names(sf.get("sources") or [])
     out = {}
     for p in sf.get("perspectives") or []:
         g = letters.get(p.get("side_id"))
         if not g:
             continue
-        for i, pt in enumerate(p.get("points") or [], 1):
+        for i, pt in enumerate(p.get("points") or [], 1):       # points saved before frame-3 may say "side A"
             out[f"{g}{i}"] = dict(side=g, side_id=p["side_id"], label=p.get("label") or "", kind=pt.get("kind") or "",
-                                  point=pt.get("point") or "", outlets=pt.get("outlets") or [],
+                                  point=brief_framing.name_sides(pt.get("point") or "", names), outlets=pt.get("outlets") or [],
                                   quotes=pt.get("quotes") or [])
+    return out
+
+
+def side_names(sources) -> dict:
+    """{"A": "The Daily Post and The Ledger", "B": ...}: the outlets read on each side, for naming a side
+    in words (brief_framing.name_sides)."""
+    src = list(sources.values()) if isinstance(sources, dict) else list(sources or [])
+    out = {}
+    for g in "AB":
+        side = [s for s in src if s.get("group") == g]
+        out[g] = brief_framing.outlet_names(s.get("outlet_name") or s.get("outlet") for s in ([x for x in side if x.get("read")] or side))
     return out
 
 
@@ -299,12 +314,12 @@ def packet(sf: dict, facts: list[dict], contexts: dict, *, tone: str = TONE, ang
         L += ["", "How each side tells it: no points in the file, so there is no sides beat."]
     if blind:
         L += ["", "Blindspots you may mention once (worded as what we read):"]
-        L += [f"  {k} · claim {d['claim']} · none of the {d['read']} side {d['side']} articles we read report it"
+        L += [f"  {k} · claim {d['claim']} · none of the {d['read']} articles we read from \"{d['label']}\" report it"
               for k, d in blind.items()]
     L += ["", "Closing line (the sources beat): say how many articles we read and from where, with only these numbers:"]
     if two:
-        L.append(f"  {read['all']} articles in all: {read['A']} from side A ({labels['A']}), {read['B']} from side B "
-                 f"({labels['B']}), {read['elsewhere']} from elsewhere.")
+        L.append(f"  {read['all']} articles in all: {read['A']} from \"{labels['A']}\", {read['B']} from "
+                 f"\"{labels['B']}\", {read['elsewhere']} from elsewhere.")
     else:
         g = read["groups"]
         L.append(f"  {read['all']} articles in all (" + ", ".join(f"{v} {k}" for k, v in g.items()) +
@@ -352,7 +367,7 @@ Quotes a quote shot may use:
 How each side tells it:
   A1 · side A · emphasis · Government outlets lead with the repair plan and the minister's promise.
   B1 · side B · emphasis · Opposition outlets lead with the flooded homes and the late warnings.
-Closing line: 8 articles in all: 3 from side A (...), 3 from side B (...), 2 from elsewhere."""
+Closing line: 8 articles in all: 3 from "Pro-government (Lorne state outlets)", 3 from "Opposition (independent Lorne outlets)", 2 from elsewhere."""
 
 _EXAMPLE_ANSWER = {
     "plan": "Lead with the confirmed closure. Show both counts of flooded homes with their sources, since they conflict. "
@@ -387,6 +402,7 @@ THE SCRIPT
 - {lim['words_min']} to {lim['words_max']} spoken words in all, counting numbers as read aloud ("1,441" counts as six words: one thousand four hundred forty one). That is about 60 seconds.
 - Beat 1 is the hook: at most {lim['hook_words_max']} spoken words, the most important checked fact (if that fact is disputed, the clash itself). No question or tease that promises more than the facts. Its title is the on-screen headline, at most {lim['title_words_max']} words.
 - When the file lists side points, the second-to-last beat is the sides shot: how each side's outlets tell the story, one point per side, about 20 to 25 words, citing the point ids. When it lists none, there is no sides beat.
+- The letters A and B only tag the file's lists; viewers never see them. Never say or show "side A" or "side B": call a side by its outlets or by who they are in a few words ("government outlets", "the opposition").
 - The last beat is the sources shot: one closing sentence saying how many articles we read and from where, with only the numbers the file gives. Code draws the card.
 - Never the same shot three times in a row.
 
@@ -404,7 +420,7 @@ SAYING EACH CLAIM
 - conflicts with: never pick a winner. Give both accounts, each with its source (the claim_vs_claim shot is made for this), or leave both out. Do the same for any two claims that give different numbers for the same thing (a death toll, a count, an amount), even when they are not marked as conflicting.
 - Updates: tell the later claim, not the earlier one; you may say what changed.
 - Keep every hedge (about, at least, reportedly, may, suggests). Add no cause, motive, number, place, date, name or detail that the cited claims don't state, and nothing from your own knowledge.
-- Blindspots: you may say at most once that one side's outlets didn't report a fact, worded as what we read ("none of the 2 side B articles we read report it"), and set that beat's blindspot id.
+- Blindspots: you may say at most once that one side's outlets didn't report a fact, worded as what we read ("none of the 2 opposition articles we read report it"), and set that beat's blindspot id.
 
 WORDING
 Plain words a wire service would use, so that viewers on any side can accept the wording even when they dispute a fact. No labels one side uses for the other ("regime", "terrorists", "occupiers", "junta"), no loaded verbs or adjectives ("slammed", "brutal", "stunning", "shameful"), nothing that assumes a contested point ("so-called", "liberated", "illegal" when that is disputed), and no drama words that add no fact ("massive", "historic", "devastating"). Words inside a [quote ...] are the speaker's, not yours. The tone changes wording and pace only, never the facts.
@@ -748,6 +764,45 @@ def source_problems(b: dict, p: dict, earlier: str = "") -> list[str]:
     return out
 
 
+_NOT_TEXT = ("shot", "claims", "points", "card", "blindspot", "place_kind", "broll_kind", "prop", "doc_kind", "claim")
+
+
+def _beat_texts(b) -> list[str]:
+    """Everything a viewer hears or sees in a beat: the spoken words and every on-screen string."""
+    if isinstance(b, str):
+        return [b]
+    if isinstance(b, list):
+        return [t for x in b for t in _beat_texts(x)]
+    if isinstance(b, dict):
+        return [shots.voice(v) if k == "say" else t for k, v in b.items() if k not in _NOT_TEXT and not k.startswith("_")
+                for t in ([v] if k == "say" else _beat_texts(v))]
+    return []
+
+
+SIDE_LETTERS_FIX = 'never "side A" or "side B": say who the side is ("government outlets") or name its outlets'
+
+
+def name_sides_left(script: dict, p: dict, probs: list[dict]) -> tuple[dict, list[int]]:
+    """The last resort after the fix round: a beat that still says "side A" or "side B" gets the side's
+    outlet names in their place (brief_framing.name_sides) rather than being cut or stopping the video.
+    Returns (script, the beats renamed)."""
+    which = {x["beat"] for x in probs if x["rule"] == "side letters"}
+    if not which:
+        return script, []
+    names = side_names(p["sources"])
+
+    def ren(v):
+        if isinstance(v, str):
+            return brief_framing.name_sides(v, names)
+        if isinstance(v, list):
+            return [ren(x) for x in v]
+        if isinstance(v, dict):
+            return {k: (x if k in _NOT_TEXT or k.startswith("_") else ren(x)) for k, x in v.items()}
+        return v
+    beats = [ren(b) if n in which else b for n, b in enumerate(script["beats"], 1)]
+    return dict(script, beats=beats), sorted(which)
+
+
 def code_problems(script: dict, p: dict) -> list[dict]:
     """Every rule code can check. Each problem: {"beat": beat number or None (the whole script), "rule", "what"}."""
     lim = shots.limits()
@@ -807,6 +862,8 @@ def code_problems(script: dict, p: dict) -> list[dict]:
         if b["shot"] not in ("sides", "sources"):
             for x in _on_screen(b, p):
                 add(n, "on screen", x)
+        if any(brief_framing.has_side_letters(t) for t in _beat_texts(b)):
+            add(n, "side letters", SIDE_LETTERS_FIX)
     if p["thin_side"]:
         tail = " ".join(shots.voice(b["say"]).lower() for b in beats if b["shot"] in ("sides", "sources"))
         if not re.search(r"\b(thin|only|just|one)\b", tail):
@@ -1365,7 +1422,9 @@ def write_script(sf: dict, facts: list[dict], articles: dict | list, complete, *
             calls["line"] += second["line"]["calls"]
             calls["words"] += second["words"]["calls"]
             final_script, final, fixed = d2, second, True
-    script, cuts, no_video = cut(final_script, p, final["problems"])
+    final_script, rec["side_letters_named"] = name_sides_left(final_script, p, final["problems"])
+    left = [x for x in final["problems"] if x["rule"] != "side letters"]
+    script, cuts, no_video = cut(final_script, p, left)
     rec["fix_round"] = fixed
     return _finish(rec, sf, p, script, first, final, cuts, no_video, calls, errs + first["line"]["errors"], c0, cost,
                    draft=draft, final_draft=final_script)

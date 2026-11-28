@@ -499,3 +499,23 @@ def test_the_front_page_ranks_events_and_groups_a_chain(monkeypatch, tmp_path):
     assert early["id"] not in ids                                        # its chain shows its newest event
     freedonia = [e for e in f["events"] if e["country"] == "Freedonia"]
     assert len(freedonia) <= 3
+
+
+def test_receipts_name_the_outlets_where_an_old_point_says_side_a():
+    """Points saved before Nov 28 may say "Side A's outlets ..."; the rail never shows the letters."""
+    sf = {"event": {"id": "e1", "title": "Bridge closes"},
+          "sides": {"kind": "two sides", "A": {"side_id": "north", "label": "Northern outlets", "articles": 2},
+                    "B": {"side_id": "south", "label": "Southern outlets", "articles": 1}},
+          "sources": [{"id": "a1", "group": "A", "outlet_name": "N Daily"}, {"id": "a2", "group": "A", "outlet_name": "N Post"},
+                      {"id": "b1", "group": "B", "outlet_name": "S Times"}],
+          "perspectives": [{"side_id": "north", "points": [{"point": "Side A's outlets blame sabotage, unlike side B."}]},
+                           {"side_id": "south", "points": [{"point": "Side B leads with the storm."}]}],
+          "claims": []}
+
+    class Files:
+        def read(self, eid, tid, name):
+            return sf if name == "checked_story_file.json" else {}
+    r = D.receipts(Files(), "e1", "t1")
+    assert r["sides"]["howA"] == "N Daily and N Post blame sabotage, unlike coverage from S Times."
+    assert r["sides"]["howB"] == "Coverage from S Times leads with the storm."
+    assert r["sides"]["A"]["outlets"] == ["N Daily", "N Post"]

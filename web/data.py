@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 from stringer import paths
 from stringer import progress as P
+from stringer.brief_framing import name_sides, outlet_names
 from stringer.gate.core import safe_id
 
 NY = ZoneInfo("America/New_York")
@@ -212,16 +213,19 @@ def receipts(files: Files, eid: str, tid: str | None) -> dict | None:
     persp = {p.get("side_id"): p for p in sf.get("perspectives") or []}
     if sides.get("kind") == "two sides" and sides.get("A") and sides.get("B"):
         out_sides = {"kind": "two sides"}
+        names = {k: [] for k in ("A", "B")}
+        for src in sources:
+            k = src.get("group")
+            if k in names and src.get("outlet_name") and src["outlet_name"] not in names[k]:
+                names[k].append(src["outlet_name"])
+        said = {k: outlet_names(v) for k, v in names.items()}
         for k in ("A", "B"):
             s = sides[k]
-            names = []
-            for src in sources:
-                if src.get("group") == k and src.get("outlet_name") and src["outlet_name"] not in names:
-                    names.append(src["outlet_name"])
             p = persp.get(s.get("side_id")) or {}
-            pts = [x.get("point") for x in p.get("points") or [] if x.get("point")]
+            # points saved before Nov 28 may say "Side A's outlets ..."; the letters only labelled the model's lists
+            pts = [name_sides(x.get("point"), said) for x in p.get("points") or [] if x.get("point")]
             out_sides[k] = {"label": s.get("label") or s.get("side_id"), "articles": int(s.get("articles") or 0),
-                            "outlets": names}
+                            "outlets": names[k]}
             out_sides["how" + k] = cut(pts[0], 240) if pts else (
                 "No article from this side was read, so the video says the side had no coverage."
                 if not s.get("articles") else "")

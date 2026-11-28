@@ -306,25 +306,36 @@ export function drawSources(ctx, s) {
     }
     cx += sw;
   });
+  // a long label wraps under itself, and its sub goes under it when it can't sit beside it (Nov 28: Costa Rica's
+  // "Critics of the ban, including Palestinian-sympathetic outlets" ran off the card's right edge)
+  const room = w - 30;
+  let y = by + 28;
   segs.forEach((g, i) => {
-    const y = by + 28 + i * 18;
+    ctx.font = `500 10.5px ${SANS}`;
+    const lines = wrap(ctx, g.label, room);
+    const lastW = ctx.measureText(lines[lines.length - 1]).width;
+    ctx.font = `500 8.5px ${SANS}`;
+    const beside = !g.sub || 6 + lastW + ctx.measureText(g.sub).width <= room;
+    const subLines = g.sub ? (beside ? [g.sub] : wrap(ctx, g.sub, room)) : [];
     ctx.globalAlpha = fade(18 + i * 8);
     dot(ctx, x + 4, y - 3.5, 3.4, g.color);
     ctx.font = `600 10.5px ${SANS}`;
     ctx.fillStyle = PAL.ink;
     ctx.fillText(String(g.n), x + 14, y);
     ctx.font = `500 10.5px ${SANS}`;
-    ctx.fillText(g.label, x + 30, y);
-    if (g.sub) {
-      const lw = ctx.measureText(g.label).width;
+    lines.forEach((l, k) => ctx.fillText(l, x + 30, y + k * 12.5));
+    let last = y + (lines.length - 1) * 12.5;
+    if (subLines.length) {
       ctx.font = `500 8.5px ${SANS}`;
       ctx.fillStyle = PAL.inkSoft;
-      ctx.fillText(g.sub, x + 36 + lw, y);
+      if (beside) ctx.fillText(g.sub, x + 36 + lastW, last);
+      else subLines.forEach((l) => { last += 10.5; ctx.fillText(l, x + 30, last); });
     }
+    y = last + 18;
   });
 
   // the outlets, decoding
-  const oy = by + 28 + (segs.length - 1) * 18 + 20;
+  const oy = y - 18 + 20;
   ctx.globalAlpha = fade(40);
   smallCaps(ctx, 'Outlets', x, oy, {size: 7.5, color: PAL.inkSoft});
   // the credits are licence terms, so every credit line shows: measure them first and let the outlet list give way
