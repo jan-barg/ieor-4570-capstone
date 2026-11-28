@@ -9,8 +9,10 @@ Module 7 already checked its script; this is the last guard before the render (s
   - the text sent to the voice may hold no [ or ] at all.
 
 A beat that fails becomes a headline card. Its title is kept only when the title itself passes the
-on-screen check; otherwise the card carries no words of its own (only its picture and the captions), so
-nothing unchecked reaches the screen. A failing hook or sources beat means no video. Every swap is listed.
+on-screen check; a map beat has no title, so its label or its place names are offered instead (Nov 28: a map
+whose place wasn't found became 12 s of an empty card), under the same check. With none that passes, the card
+carries no words of its own (only its picture and the captions), so nothing unchecked reaches the screen. A
+failing hook or sources beat means no video. Every swap is listed.
 
     out = check_script(script, packet)
     out["stop"]   -> None, or why there is no video
@@ -90,22 +92,38 @@ def beat_problems(beat: dict, p: dict) -> list[str]:
     return probs
 
 
-def _title_ok(beat: dict, p: dict) -> str:
-    """The beat's own title or headline when it passes the on-screen check, else ''."""
-    t = (beat.get("blanks") or {}).get("title")
+def _passes(t, beat: dict, p: dict) -> bool:
+    """Whether t can stand as a headline card's title: short enough and through the on-screen check."""
     if not isinstance(t, str) or not t.strip() or len(t.split()) > shots.limits()["headline_words_max"]:
-        return ""
+        return False
     probe = dict(internal(dict(beat, shot="headline")), title=t)
-    return t if not sw._on_screen(probe, p) else ""
+    return not sw._on_screen(probe, p)
+
+
+def _title_ok(beat: dict, p: dict) -> tuple[str, str | None]:
+    """The words a swapped beat keeps as its headline, and where they came from: its own title, or for a map
+    beat its label, then its place names. ('', None) when none passes the on-screen check."""
+    bl = beat.get("blanks") or {}
+    offers = [("title", bl.get("title"))]
+    if str(beat.get("shot") or "").startswith("map_"):
+        places = [str(x) for x in (bl.get("places") or []) if str(x).strip()]
+        offers += [("label", bl.get("label")), ("places", ", ".join(places))]
+    for source, t in offers:
+        if _passes(t, beat, p):
+            return t.strip(), source
+    return "", None
 
 
 def as_headline(beat: dict, p: dict, why: str) -> tuple[dict, dict]:
     """The beat redrawn as a headline card, and the record of the swap."""
-    title = _title_ok(beat, p)
+    title, source = _title_ok(beat, p)
     voice_text = beat.get("voice") if isinstance(beat.get("voice"), str) else shots.voice(beat.get("say") or "")
     nb = dict(beat, shot="headline", blanks={"title": title}, swapped_from=beat.get("shot"),
               say=shots.voice(beat.get("say") or ""), voice=voice_text)
-    return nb, dict(beat=beat.get("n"), shot=beat.get("shot"), became="headline", title_kept=bool(title), why=why)
+    rec = dict(beat=beat.get("n"), shot=beat.get("shot"), became="headline", title_kept=bool(title), why=why)
+    if source and source != "title":
+        rec["title_from"] = source
+    return nb, rec
 
 
 def check_script(script: dict, p: dict) -> dict:

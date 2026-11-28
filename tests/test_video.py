@@ -530,6 +530,29 @@ def test_map_beat_whose_place_isnt_found_becomes_a_headline(tmp_path, geo, no_po
     nb = next(b for b in pl["beats"] if b["n"] == mb["n"])
     assert nb["shot"] == "headline" and nb["swapped_from"] == "map_locate" and "map" not in nb
     assert pl["swaps"][-1]["why"] == "place not found: Varsel river"
+    # a map has no title of its own: the card carries the place's name, not 12 s of an empty card (Nov 28)
+    assert nb["blanks"]["title"] == "Varsel river"
+    assert pl["swaps"][-1]["title_kept"] is True and pl["swaps"][-1]["title_from"] == "places"
+
+
+@pytest.mark.parametrize("blanks, title, source", [
+    (dict(places=["Varsel river"], place_kind="point", label=""), "Varsel river", "places"),
+    (dict(places=["Varsel river"], place_kind="point", label="Lorne"), "Lorne", "label"),
+    (dict(places=["Atlantis"], place_kind="point", label=""), "", None),        # a name the story never gives
+    (dict(places=[], place_kind="point", label=""), "", None),
+])
+def test_a_swapped_map_beat_offers_its_label_then_its_places_under_the_same_check(blanks, title, source):
+    mb = copy.deepcopy(next(b for b in script()["beats"] if b["shot"] == "map_locate"))
+    mb["blanks"] = blanks
+    nb, rec = check.as_headline(mb, packet(), "place not found")
+    assert nb["blanks"] == {"title": title} and rec["title_kept"] is bool(title)
+    assert rec.get("title_from") == source
+
+
+def test_a_swapped_beat_that_is_not_a_map_never_borrows_other_words():
+    tl = copy.deepcopy(next(b for b in script()["beats"] if b["shot"] == "timeline"))
+    nb, rec = check.as_headline(tl, packet(), "a number from no claim")
+    assert nb["blanks"] == {"title": ""} and rec["title_kept"] is False and "title_from" not in rec
 
 
 def test_a_link_with_one_found_place_is_drawn_as_a_locate(tmp_path, geo, no_portraits):
