@@ -5,6 +5,7 @@ Standard library only. Pages (from stringer_private/frontend_designs; the look g
     GET  /feed                the front page: finished videos, down for the next story; the events (direction 2)
     GET  /progress?event=<id> one video being made, agent by agent, live (or how a finished run went)
     GET  /admin               the review desk: reports, hidden videos, the log, money (needs GATE_ADMIN_TOKEN)
+    GET  /tuning              how every model step was picked and tuned (the hill-climbing write-up, Nov 28)
 JSON the pages read (the shapes of the designs' window.STRINGER_DEMO and window.STRINGER_RUN; web/data.py):
     GET  /api/site            the site's numbers, the 8 steps, finished videos with their receipts, the events
     GET  /api/progress?event=<id>   one run; the page asks every 2 to 3 seconds while it runs
@@ -69,7 +70,7 @@ WEB = Path(__file__).resolve().parent
 STATIC = WEB / "static"
 FONTS = paths.CODE / "render" / "public" / "fonts"
 PAGES = {"/": "atlas/landing.html", "/feed": "feed/front.html", "/progress": "feed/progress.html",
-         "/admin": "feed/admin.html"}
+         "/admin": "feed/admin.html", "/tuning": "atlas/tuning.html"}
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
          ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".json": "application/json",
          ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"}

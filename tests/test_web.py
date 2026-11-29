@@ -134,7 +134,7 @@ def test_titles_reach_the_page_only_as_json(monkeypatch, tmp_path, serve):
     s.fetch = lambda: [bad]
     s.refresh()
     url = serve(s)
-    for page in ("/", "/feed", "/progress", "/admin"):
+    for page in ("/", "/feed", "/progress", "/admin", "/tuning"):
         code, h, body = call(url, page)
         assert code == 200 and h["Content-Type"].startswith("text/html") and b"alert(1)" not in body, page
     code, h, body = call(url, "/api/site")
