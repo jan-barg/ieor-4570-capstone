@@ -161,4 +161,5 @@ def _trace(rec: dict, trace_id: str) -> None:
     for name, st in rec.get("steps", {}).items():
         tr.span(name=f"video.{name}", trace_id=trace_id, metadata={k: v for k, v in st.items() if k != "voice"},
                 output=dict(seconds=st.get("seconds")), error=st.get("stop"))
-    tr.flush()
+    if tr.lf is not None:          # send the spans now; tr.flush() would also close the run's still-open trace
+        tr.lf.flush()

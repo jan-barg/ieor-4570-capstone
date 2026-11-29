@@ -120,6 +120,20 @@ def test_a_video_trace_has_an_input_an_output_and_its_calls_nest_under_it(tmp_pa
     assert lf.obs[2].kw["trace_context"] == {"trace_id": "trace-1"}
 
 
+def test_the_video_steps_leave_the_runs_open_trace_open(monkeypatch, tmp_path):
+    lf = FakeLangfuse()
+    tr = tracing.Tracer(langfuse_client=lf, log_dir=tmp_path)
+    monkeypatch.setattr(tracing, "_TRACER", tr)
+    tid = tr.new_trace("video:abc", keep_open=True)                     # the run's trace, as pipeline.run opens it
+    root = lf.obs[0]
+    make._trace(dict(story="abcdef0123", status="rendered", steps={"files": {"seconds": 1.0}}), tid)
+    assert not root.ended and root.updates == []                        # no early close, no error on the trace
+    tr.span(name="step.video", trace_id=tid)
+    assert lf.obs[-1].kw["trace_context"] == {"trace_id": "trace-1", "parent_span_id": "obs-0"}
+    tr.end_trace(tid, output={"outcome": "done"})
+    assert root.ended and json.loads(root.updates[-1]["output"]) == {"outcome": "done"} and root.updates[-1]["level"] == "DEFAULT"
+
+
 def test_a_trace_left_open_is_closed_on_flush_and_a_closed_one_ends_at_once(tmp_path):
     lf = FakeLangfuse()
     tr = tracing.Tracer(langfuse_client=lf, log_dir=tmp_path)
