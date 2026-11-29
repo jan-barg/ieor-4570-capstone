@@ -1,173 +1,86 @@
-# Stringer: code
+# Stringer
 
-Stringer turns a Monitor the Situation event into a sourced, balance-checked 60-second explainer.
-This folder is code only. Every piece of data (the Archive, outlets.csv, article text, API
-responses, logs) lives in `../stringer_private/` (or wherever `STRINGER_PRIVATE` points), which must
-never go into a public repo: Monitor the Situation's terms forbid republishing its data.
-Events by Monitor the Situation (monitor-the-situation.com).
+Stringer turns a breaking news event into a 60-second vertical news video. The video shows how two opposing
+sides of the press cover the story, and every line in it points back to the articles it came from.
 
-The design is in `../STRINGER_SYSTEM_MAP.md`. Built so far: module 0 (the Gate), modules 1 to 8 (Gather
-through the finished video), the one-event runner, the shared model layer, the shared eval runner and a
-test website on Cloud Run. Still to build: module 9 (the real front page and gallery).
+You pick a live event from the Monitor the Situation feed and confirm, and a chain of agents does the rest.
+One agent decides what the story's two sides are, and the searches look for coverage from each. A filter drops
+articles about other stories. The pipeline then picks a balanced set, reads every article and merges what they
+say into claims. A fact check tests each claim against the articles. The writer drafts a script in which every
+line cites the claims it rests on, and the last step records the narration and draws the video. Each video comes
+with receipts: the outlets on each side, how each side tells the story, and each claim with its verdict. When too
+little survives the fact check, the run stops with "no video" and gives the reason instead of making a video it
+can't back up.
 
-## Setup
+**Live site: https://stringer-web-gbekzxdiya-ue.a.run.app**
 
-```bash
-python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest -q          # offline (tests/conftest.py turns Langfuse and the call log off); needs outlets.csv in stringer_private
-cd render && npm ci && cd ..           # module 8's drawing code (Remotion, headless Chrome); also needs ffmpeg
-```
+Sign in with your Columbia Google account (`@columbia.edu`, LionMail). Other accounts can't get in.
+The whole site can make 10 new videos a day, with at most 3 per person per hour and 3 in progress at once.
+A run stops by itself at $5; a real video costs about $0.12 to $0.22. The design write-up is in [DESIGN.md](DESIGN.md).
 
-Module 8 also needs its private assets in `stringer_private/video_assets/`: the map shapes (`geo/`),
-the music bed (`music/`) and the portrait photos (`people/`).
+## Three tasks for graders
 
-Keys go in `.env` (git-ignored; copy `.env.example`, which lists every name): `MTS_API_KEY` (the event
-feed), `TAVILY_API_KEY`, `GUARDIAN_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (the script writer
-runs on it, so every video needs it), `ELEVENLABS_API_KEY` (module 8's narrator), `LANGFUSE_PUBLIC_KEY`,
-`LANGFUSE_SECRET_KEY` (optional `LANGFUSE_HOST`). A real environment variable wins over the file; the macOS
-Keychain is a fallback on a Mac. Vertex models use Application Default Credentials: project
-`agentic-ai-msds` on the Mac, and on Cloud Run the project `STRINGER_VERTEX_PROJECT` names.
+### 1. Watch a finished video and check its receipts (about 2 minutes)
 
-## Layout
+1. Open the site and sign in with your Columbia account.
+2. Click **Front page** in the top bar.
+3. The top video on the **Hot** tab starts playing. Click **Sound on**.
+4. Click **Receipts**. On a desktop they also show in the right-hand column.
 
-| Path | What it is |
-|---|---|
-| `stringer/outlets.py` | Module 3: a link → outlet, lean (AllSides), reliability (Lin et al.), kind, country, state-media level, news or opinion |
-| `build/` | Builds `outlets.csv`, `side_lists.csv` and `REVIEW.md` from the hand seed plus AllSides, Lin et al., Wikidata and the State Media Monitor |
-| `config/models.toml` | Which model each step uses, and every model's prices |
-| `stringer/models.py` | One `complete()` for every model (LiteLLM), with prompt-cache marks, token and cost accounting |
-| `stringer/tracing.py` | Logs every call to Langfuse (when keys exist) and to `runs/calls-*.jsonl` (no prompt text) |
-| `stringer/events.py`, `stringer/feed.py` | Events from the Archive, the fixture list and the live `/v1/events` feed |
-| `stringer/gate/`, `config/gate.toml`, `scripts/gate_admin.py` | Module 0, the Gate: which events may become videos (`rules.py`, `policy.py`), whether one can start now (limits, Tavily and voice credits, a cost estimate: `core.py`, `cost.py`, `credits.py`), the shared records (`store.py`), reports and take-downs, and Jan's admin commands |
-| `stringer/pipeline.py`, `scripts/run_event.py` | One live event end to end: modules 1 to 8 with each step timed, charged to the Gate's ticket and traced as one Langfuse trace |
-| `web/server.py`, `scripts/run_job.py`, `stringer/cloud.py` | The test website, the Cloud Run job that makes one video per click, and the Cloud Storage and job calls they use |
-| `stringer/gather/` | Module 1: the query plan (`plan.py`), query writing (`queries.py`), Tavily and Guardian clients with a credit budget (`clients.py`), merging and dating (`merge.py`), the frozen layout and shared article cache (`store.py`), one event end to end (`run.py`) |
-| `scripts/smoke_models.py` | Checks every shortlisted model answers and reports cached tokens |
-| `scripts/freeze_fixtures.py` | Runs Gather on the 40 test stories, with a credit check and a hard cap |
-| `scripts/coverage_report.py` | Module 3's eval and module 1's proxy measures on the frozen stories |
-| `stringer/pick.py`, `scripts/pick_articles.py` | Picks the (at most) 10 balanced articles the later steps read; writes `picked.json` per story |
-| `stringer/same_story.py`, `scripts/filter_articles.py` | Module 2: marks each article same story / follow-up / different (pick skips "different"); writes `verdict` into `articles.jsonl` and `same_story.json` per story |
-| `stringer/lens.py`, `stringer/balance.py`, `scripts/gather_live.py`, `scripts/balance_followup.py` | Module 4: chooses a live story's two sides (or none), then runs one follow-up search round when a side comes up short |
-| `stringer/clean.py` | Strips site menus from article text by code, and spots wire copies (8-word runs) |
-| `stringer/brief_read.py`, `brief_merge.py`, `brief_sides.py`, `brief_blind.py`, `brief_framing.py`, `story_file.py`, `story_brief.py`, `scripts/build_story_files.py` | Module 5: the Story File (news brief). Reads each article into fact cards, merges them into claims, adds sides, blindspots and flags, and says how each side tells it. `brief_onecall.py` is the one-call baseline it beats |
-| `stringer/fact_check.py`, `scripts/check_story_files.py` | Module 6: the fact check. Gives every claim a verdict and writes `checked_story_file.json` |
-| `stringer/script_writer.py`, `stringer/shots.py`, `config/shot_catalog.json`, `scripts/write_scripts.py` | Module 7: the 60-second script, beat by beat, every line citing its claims. `shots.py` holds the shot catalog and the checks modules 7 and 8 share |
-| `stringer/video/`, `scripts/make_videos.py` | Module 8: a script in, a vertical MP4 out. Checks the script, adds voice directions, records the ElevenLabs voice with its timings, finds places and portraits, builds the render plan, renders, then sets loudness and writes the poster and captions (`make.py` runs the steps in order) |
-| `render/` | Module 8's drawing code (Remotion): every shot kind, the maps and the props. `render.mjs` draws a render plan into an MP4 |
-| `scripts/eval_video.py`, `stringer/video/evals.py` | Module 8's evals and their visual report |
-| `stringer/animation/`, `render/anim/`, `render/src/anim.js`, `scripts/animation_ab.py` | The custom animation, off by default: one beat gets a short paper-cutout animation drawn by a model with the scene kit, in a window under its words. The model's code runs in a locked box (its own headless Chrome, no network, no eval, no page) that hands back JPEG frames. `animation_ab.py` makes A/B videos and their report |
-| `scripts/build_video_places.py`, `scripts/count_people.py`, `scripts/fetch_portraits.py` | One-time builds for module 8: the place index from the map files, the list of people to draw, and their photos |
-| `stringer/evals/` | The shared eval runner: runs a step on the frozen stories with a chosen model, scores it against an answer key, caches every model answer, hard cost cap, one Langfuse trace per run, a visual report per step (`report.py`). One plug-in per step, listed in `steps.py` |
-| `tests/` | Offline tests on made-up data |
-| `scripts/run_eval.py` | The eval runner's command: `estimate`, `run`, `rescore`, `compare`, `report` |
-| `scripts/build_same_story_sample.py`, `scripts/same_story_labels.py` | Module 2's answer key: the sample to label, then the labels file from the review page plus Claude's drafts and later fixes |
+**Expected:** a 60-second vertical video with a narrator, captions, maps and the outlets' names on screen. The
+receipts have four parts:
+- **How each side tells it** names the two sides by their outlets.
+- **Where this came from** lists the articles that were read, by side.
+- **Claims checked** shows each claim the video uses, with its verdict.
+- **Tags** lists the story's tags.
 
-## Common commands
+### 2. Make a new video from a live event (about 5 minutes)
 
-```bash
-.venv/bin/python -m scripts.smoke_models                       # costs a few cents
-.venv/bin/python -m scripts.freeze_fixtures --dry-run          # plan and credit estimate, free
-.venv/bin/python -m scripts.freeze_fixtures --writer model     # the real run (cap: 400 credits)
-.venv/bin/python -m scripts.remerge_frozen                     # rebuild frozen stories with current code, free
-.venv/bin/python -m scripts.remerge_frozen --only <id> --new-searches   # also run searches added since (cap 30 credits)
-.venv/bin/python -m scripts.pick_articles                      # pick 10 balanced articles per frozen story, free
-.venv/bin/python -m scripts.run_eval estimate same_story --model haiku-5-5      # tokens and $ for an eval run, free
-.venv/bin/python -m scripts.run_eval run same_story --model deepseek-v4.1-flash --cap 1.00   # costs money; hard cap
-.venv/bin/python -m scripts.run_eval run same_story --model code:keywords      # the plain-code baseline, free
-.venv/bin/python -m scripts.run_eval report same_story          # rebuild the visual report (also automatic after runs)
-.venv/bin/python -m scripts.filter_articles --model deepseek-v4.1-flash --cap 0.30   # apply module 2 to every story
-.venv/bin/python -m scripts.filter_articles --reapply           # after remerge_frozen: put the verdicts back, free
-.venv/bin/python -m scripts.coverage_report
-# build/build_outlets.py --force rebuilds outlets.csv and side_lists.csv from the seed. Don't run it for now:
-# the seed predates the Nov 24 hand review, so it would undo that review on 13 outlets and one side list.
-.venv/bin/python -m scripts.gather_live --list                 # live events with 5+ reports, free
-.venv/bin/python -m scripts.gather_live --event <id> --dry-run # the sides plus a credit estimate, a fraction of a cent
-.venv/bin/python -m scripts.build_story_files live --only <id> --cap <usd>   # module 5 on one story, paid
-.venv/bin/python -m scripts.check_story_files run --only <id> --cap <usd>    # module 6, paid
-.venv/bin/python -m scripts.write_scripts estimate --only <id>               # module 7's cost, free
-.venv/bin/python -m scripts.write_scripts run --only <id> --cap <usd>        # module 7, paid
-.venv/bin/python scripts/make_videos.py <id8>                  # module 8: ElevenLabs credits, video in the story's video/
-.venv/bin/python scripts/make_videos.py --voice paced --plan-only   # every story, silent stand-in voice, plans only, free
-.venv/bin/python scripts/eval_video.py --no-layout --broken-renders 0   # module 8's code checks, about a minute
-```
+1. On the front page, open the **Events** tab. Its list is called **The news right now**.
+2. Click a row that says **No video yet · Make the video**.
+3. A dialog asks **Make a video of this story?** and says how many of today's videos are left. Click
+   **Make the video**. Nothing costs money until this click, and **Not now** cancels.
+4. Click **Watch it being made**.
 
-Every Tavily and Guardian response is saved under `stringer_private/frozen/raw/`, so re-running a
-story, or resuming a run that stopped, only pays for what is missing.
+**Expected:** the progress page counts up from **Step 1 of 8** to **Step 8 of 8**: Finding the two sides,
+Searching the news, Dropping other stories, Picking a fair set, Reading the articles, Checking every claim,
+Writing the script, and Recording and drawing. Counters show the model calls, the news searches and the time
+so far. After 4 or 5 minutes the page says **Done / It's up.**, and the new video is at the top of **Hot**.
 
-Eval results, the model-answer cache and the reports are in `stringer_private/evals/`. A model call
-already made in an eval is free the next time, so applying the chosen setup to all stories after
-its eval costs nothing. `remerge_frozen` rewrites `articles.jsonl`, so run
-`filter_articles --reapply` and then `pick_articles` after it.
+Some runs end with **Stopped / No video this time.** and a reason, for example that the claims didn't hold up
+against the articles. The guardrail stopped that run on purpose, and nothing crashed. If the dialog says today's
+videos are used up, tasks 1 and 3 still work.
 
-## The custom animation (off by default)
+### 3. Replay how a video was made, and see how each step was tuned (about 3 minutes)
 
-With `STRINGER_ANIMATION=1` in the environment, module 8 gives one beat of each video a model-drawn animation
-(design: the Nov 27 test rounds). Once the script is checked, its storyboard (Haiku) reads the beats a window fits
-under, picks one and plans what that beat's sentence tells; the drawing (Sonnet) and a small call tying each cue to
-a spoken word run beside the voice, and once the voice is recorded the drawing's code runs in the box at the beat's
-exact length. The writer's prompt never changes. Anything that goes wrong (no beat a window fits under, no
-storyboard, refused or failing or slow code, a drawing not ready 40 s after the voice) leaves the beat its normal
-shot, and `video/animation.json` says why. `STRINGER_ANIMATION_FRAME=card` (default) or `plate` picks the window's
-look. About 4-9 cents a video; with no beat a window fits under, nothing is paid.
+1. Open any video's receipts and click **How it was made**.
+2. The page opens at the end of that video's real run. It says **Done** and shows how long the run took, how
+   many model calls it made and what it cost. Click **Replay the run**.
+3. Go back to the site's first page and click **How it was tuned** in the top bar.
 
-```bash
-STRINGER_ANIMATION=1 .venv/bin/python scripts/make_videos.py <id8>     # one video with the animation (paid)
-.venv/bin/python scripts/animation_ab.py <id8> ... --out <folder> --judge   # A/B videos, side by side, report page (paid once, then cached)
-```
+**Expected:** the replay plays the 8 steps at 10× speed, with each step's status and the calls in the order they
+happened. **How it was tuned** has a section for each model step. A section explains what the step's score
+means and lists each round of changes with the score and cost before and after. It also charts score against
+cost and says why tuning stopped there.
 
-## Transitions between beats (on by default)
+## Class concepts and where they live
 
-Module 8 draws the mix (`stringer/video/transitions.py`; Jan's OK, Nov 28): a tear out of the hook, a sheet
-sliding in for the sides card, a push from map to map, a dissolve where a map and a card meet and into the sources
-card, and cuts between cards. Each change starts a third of its length before the next line's first word. Free: code
-decides, the renderer draws it. `STRINGER_TRANSITIONS=off` makes every change a cut, as before; a kind's name
-(`dissolve`, `slide`, `push`, `tear`, `wipe`) puts that kind at every change.
+| Concept | Group | Where in the code | What it does here |
+|---|---|---|---|
+| Guardrails | Tools and Harnesses | `stringer/gate/rules.py` `failures()`, `stringer/gate/policy.py` `judge()`, `stringer/gate/core.py` `Gate.start()`, `Ticket.charge()`, `Ticket.checkpoint()`; `stringer/fact_check.py` `apply()` | Plain rules decide which events can become videos at all. A model turns away stories centered on a hurt child, and a keyword rule takes over if that model fails. The Gate enforces the limits, checks a cost estimate before any money goes out and again after the searches, and stops a run that would pass $5. After the fact check, claims the articles don't support are dropped from the story. |
+| Human-in-the-loop approval | Tools and Harnesses | `web/static/feed/js/front.js` `confirmHTML()`, `confirm()`; `web/server.py` `Site.make()`; `web/static/feed/admin.html` | A run starts only after a person clicks **Make the video** in the confirm dialog. If a viewer reports a video, it stays hidden until the admin desk keeps it up, takes it down or remakes it. |
+| Structured output | Tools and Harnesses | the `json_schema` in each step, e.g. `stringer/lens.py`, `stringer/brief_read.py`, `stringer/brief_merge.py`, `stringer/fact_check.py`, `stringer/script_writer.py`; `stringer/models.py` | Every model answer must fit a strict JSON schema, and calls through OpenRouter only go to hosts that support it. A bad answer gets one retry. After that the step falls back to a code rule or fails cleanly. |
+| Router | Multi-Agent | `stringer/lens.py` `choose()`; `stringer/gather/plan.py` | A model decides which two sides a story has: US left and right, the two sides of a conflict abroad, or none. Its answer decides which searches run. |
+| Parallel fan-out | Multi-Agent | `stringer/gather/plan.py` `run_plan()`; `stringer/brief_read.py`; `stringer/story_file.py` `build_story()` | A story's searches all run at once, and each article gets its own reading call. After the merge, the conflict check, the blindspot judge, the framing step and the early fact check run side by side. |
+| Generator/critic | Multi-Agent | `stringer/script_writer.py` `write_script()`, `check_all()`, `FIX` | The writer drafts the script. Code rules and two model critics (a line check and a loaded-words check) list every problem they find. The writer rewrites the script once from that list, and the same checks run on the rewrite. |
+| Model-as-a-judge | Evaluation | `stringer/fact_check.py` `judge()`; `stringer/evals/framing_judge_eval.py`, `stringer/evals/brief_merge_eval.py`, `stringer/evals/script_eval.py` | In a live run, a model judges every claim against the articles. In the evals, judge models grade the outputs an answer key can't cover, and the framing judge is itself scored against grades a person gave by hand. |
+| Offline eval suite | Evaluation | `stringer/evals/runner.py`, `stringer/evals/steps.py`, `scripts/run_eval.py`, `scripts/freeze_fixtures.py`, `tests/` | The evals run on 40 frozen test stories, so their results don't change when the web does. Each of the 13 step evals can run any model against an answer key, with cached answers and a hard cost cap. There are also about 577 offline tests on made-up data. |
+| Hill-climbing | Evaluation | `web/static/atlas/tuning.html` (the site's `/tuning` page), built from the runs of `stringer/evals/runner.py` | 161 eval runs across 13 steps, each changing one thing: the model, the prompt or a code rule. The page reports every round with its score and cost. |
+| Tracing and monitoring | Observability | `stringer/tracing.py` `Tracer`; `stringer/pipeline.py`; `stringer/progress.py` | Every model call is written to a local call log and sent to Langfuse. Each video is one trace, with one span per step. The same calls feed the live progress page. |
 
-```bash
-STRINGER_TRANSITIONS=off .venv/bin/python scripts/make_videos.py <id8>     # cuts only
-.venv/bin/python scripts/transitions_demo.py --ab <A/B folder> --out <folder> --stories <id8>,... --kinds-story <id8>   # saved videos drawn again, nothing paid
-```
+## For developers
 
-## One live event, end to end
-
-`stringer/pipeline.py` runs modules 1–8 for one event after the Gate says go, timing each step and
-charging every model call, Tavily credit and ElevenLabs credit to the Gate's ticket (the cost check
-runs after the searches). The whole video is one Langfuse trace, with one span per step. After the merge
-call the last Story File calls and the fact check's model run side by side. A run ends as done, as
-"no video" (a judgment about the story, final), or as failed (a crash or a model that gave no answer,
-which a later click may try again). `scripts/run_event.py` is its command:
-
-```bash
-.venv/bin/python -m scripts.run_event --list          # eligible events in the live feed now, free
-.venv/bin/python -m scripts.run_event <id8>           # the Gate, then modules 1-8; $0.12-0.22 on Nov 27 (the Gate's estimate is $0.66)
-```
-
-## Deploy (Cloud Run, agentic-ai-capstone-jgb2170)
-
-One image (`Dockerfile`) serves two things: the website (`web/server.py`; for now a test page, to be
-replaced by module 9) and the Cloud Run job that makes one video per click (`scripts/run_job.py`).
-A push to `main` runs `cloudbuild.yaml` through a Cloud Build trigger: it copies the private files from
-the private bucket, builds the image, and points the website and the job at it. Finished videos and
-posters go to a private video bucket (`videos/<event>/<ticket>/`), and the website streams them to
-signed-in Columbia accounts at `/media/...`. Each event's story files go to the private bucket at
-`stories/<event>/` after every run, also a failed or "no video" one; a later run of the same event
-overwrites them. The Gate's records are in the private bucket too (`GATE_STORE=gs://<private bucket>/gate`).
-Keys come from Secret Manager as environment variables. `cloudbuild.yaml` only swaps the image: the
-website's and the job's own settings were made by hand with the commands below.
-
-Set up once (done Nov 27):
-
-```bash
-gcloud storage cp -r <the private files> gs://agentic-ai-capstone-jgb2170-private/deploy/   # outlets/, video_assets/{geo,music,people}
-.venv/bin/python -m scripts.push_secrets      # the keys into Secret Manager; prints names only
-gcloud run deploy stringer-web ... --min-instances 1 --set-env-vars ... --set-secrets ...   # the website
-gcloud run jobs create stringer-make ... --command python,-m,scripts.run_job --cpu 8 --memory 16Gi --task-timeout 25m --max-retries 0
-```
-
-Both get the same settings: `GATE_STORE`, `STRINGER_PROJECT`, `STRINGER_REGION`, `STRINGER_JOB`,
-`STRINGER_VIDEO_BUCKET`, `STRINGER_PRIVATE_BUCKET`, `STRINGER_VERTEX_PROJECT`, and every key as a
-secret. A build from this folder without the trigger: `gcloud builds submit --config cloudbuild.yaml
---substitutions COMMIT_SHA=$(git rev-parse HEAD)` (`.gcloudignore` keeps `.env` and data out).
+Setup, the code layout, the commands and the deploy are in [DEVELOPERS.md](DEVELOPERS.md).
 
 ## Credits
 
