@@ -16,7 +16,7 @@ can't back up.
 
 Sign in with your Columbia Google account (`@columbia.edu`, LionMail). Other accounts can't get in.
 The whole site can make 10 new videos a day, with at most 3 per person per hour and 3 in progress at once.
-A run stops by itself at $5; a real video costs about $0.12 to $0.22. The design write-up is in [DESIGN.md](DESIGN.md).
+A run stops by itself at $5; a real video costs about $0.16 to $0.30. The design write-up is in [DESIGN.md](DESIGN.md).
 
 ## Three tasks for graders
 
@@ -34,7 +34,7 @@ receipts have four parts:
 - **Claims checked** shows each claim the video uses, with its verdict.
 - **Tags** lists the story's tags.
 
-### 2. Make a new video from a live event (about 5 minutes)
+### 2. Make a new video from a live event (about 6 minutes)
 
 1. On the front page, open the **Events** tab. Its list is called **The news right now**.
 2. Click a row that says **No video yet · Make the video**.
@@ -45,7 +45,7 @@ receipts have four parts:
 **Expected:** the progress page counts up from **Step 1 of 8** to **Step 8 of 8**: Finding the two sides,
 Searching the news, Dropping other stories, Picking a fair set, Reading the articles, Checking every claim,
 Writing the script, and Recording and drawing. Counters show the model calls, the news searches and the time
-so far. After 4 or 5 minutes the page says **Done / It's up.**, and the new video is at the top of **Hot**.
+so far. After 4 to 6 minutes the page says **Done / It's up.**, and the new video is at the top of **Hot**.
 
 Some runs end with **Stopped / No video this time.** and a reason, for example that the claims didn't hold up
 against the articles. The guardrail stopped that run on purpose, and nothing crashed. If the dialog says today's
@@ -75,7 +75,7 @@ cost and says why tuning stopped there.
 | Generator/critic | Multi-Agent | `stringer/script_writer.py` `write_script()`, `check_all()`, `FIX` | The writer drafts the script. Code rules and two model critics (a line check and a loaded-words check) list every problem they find. The writer rewrites the script once from that list, and the same checks run on the rewrite. |
 | Running code in a sandbox | Coding Agents | `stringer/animation/__init__.py`; `stringer/animation/box.py` `refused()`, `draw()`; `render/anim/box.mjs` | For one beat of each video, a model writes JavaScript that draws a short paper-cutout animation. That code is untrusted, so it never runs in the render page. It runs in a locked box: its own headless Chrome with a throwaway profile and no network, a page that can load nothing and allows no eval, and a Web Worker with no page to reach. A watchdog stops endless loops, and only JPEG frames come out. A word check refuses code that names a way out before it runs. If anything fails, the beat keeps its normal shot. |
 | Model-as-a-judge | Evaluation | `stringer/fact_check.py` `judge()`; `stringer/evals/framing_judge_eval.py`, `stringer/evals/brief_merge_eval.py`, `stringer/evals/script_eval.py` | In a live run, a model judges every claim against the articles. In the evals, judge models grade the outputs an answer key can't cover, and the framing judge is itself scored against grades a person gave by hand. |
-| Offline eval suite | Evaluation | `stringer/evals/runner.py`, `stringer/evals/steps.py`, `scripts/run_eval.py`, `scripts/freeze_fixtures.py`, `tests/` | The evals run on 40 frozen test stories, so their results don't change when the web does. Each of the 13 step evals can run any model against an answer key, with cached answers and a hard cost cap. There are also about 577 offline tests on made-up data. |
+| Offline eval suite | Evaluation | `stringer/evals/runner.py`, `stringer/evals/steps.py`, `scripts/run_eval.py`, `scripts/freeze_fixtures.py`, `tests/` | The evals run on 40 frozen test stories, so their results don't change when the web does. Each of the 13 step evals can run any model against an answer key, with cached answers and a hard cost cap. There are also about 700 offline tests on made-up data. |
 | Hill-climbing | Evaluation | `web/static/atlas/tuning.html` (the site's `/tuning` page), built from the runs of `stringer/evals/runner.py` | 161 eval runs across 13 steps, each changing one thing: the model, the prompt or a code rule. The page reports every round with its score and cost. |
 | Tracing and monitoring | Observability | `stringer/tracing.py` `Tracer`; `stringer/pipeline.py`; `stringer/progress.py` | Every model call is written to a local call log and sent to Langfuse. Each video is one trace, with one span per step. The same calls feed the live progress page. |
 
