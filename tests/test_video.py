@@ -361,14 +361,130 @@ def test_frames_for_a_point_a_province_and_two_places(geo):
 
 def test_context_gives_borders_country_names_and_big_towns_clear_of_the_pin(geo):
     box = [10.5, 50.3, 13.9, 52.9]
-    c = places.context(box, geo, skip=[(12.0, 51.5)])
+    c = places.context(box, geo, skip=[(12.0, 51.5)], home=["c:LRN:Lorne"])
     names = [t["name"] for t in c["towns"]]
     assert "Varsel" not in names                      # the pinned place itself
     assert "Orrin" not in names                       # on the row the pin's label runs along
     assert "Little Varsel" not in names               # under 100,000 people
     assert "Kessa" in names and "Nordby" in names
     assert [x["name"] for x in c["countries"]] == ["Lorne"]
-    assert c["borders"] and all(len(run) > 1 for run in c["borders"])
+    assert c["home_borders"] and all(len(run) > 1 for run in c["home_borders"])
+    # Jan, Nov 30 ("Spain only"): Tormac is on screen too, but only the story's own country gets a border
+    assert all(x <= 14 for run in c["home_borders"] for x, _ in run)
+    assert places.context(box, geo)["home_borders"] == [] and "borders" not in c
+
+
+def gazetteer(tmp_path, countries, towns=()):
+    """A made-up world of square countries: {name: (bbox, iso2, area)}, and towns as places.json lists them."""
+    data = dict(version="places-1", provinces=[], seas=[], towns=list(towns),
+                countries=[dict(id=f"c:{n}", name=n, iso2=iso, names=[n], lat=(b[1] + b[3]) / 2, lng=(b[0] + b[2]) / 2,
+                                bbox=b, area=area) for n, (b, iso, area) in countries.items()])
+    (tmp_path / "places.json").write_text(json.dumps(data))
+    (tmp_path / "shapes.json").write_text(json.dumps({f"c:{n}": square(*b) for n, (b, _, _) in countries.items()}))
+    return places.Gazetteer(tmp_path)
+
+
+def test_borders_cover_the_whole_screen_the_map_fills_not_just_the_frame(tmp_path):
+    # Nov 30 (Spain's hook): borders stopped on a straight line mid-screen and whole countries had none. The
+    # renderer fits the frame into the middle of the 9:16 screen and fills the rest with map, most of it below
+    # the frame, but the borders were cut to the frame plus 15%, and a segment leaving that box was dropped.
+    g = gazetteer(tmp_path, {"Lorne": ([10, 50, 14, 53], "LR", 1), "Sudmark": ([10, 45.5, 14, 47.5], "SU", 1),
+                             "Longa": ([0, 46, 40, 48], "LO", 1)})
+    box = [10.5, 50.3, 13.9, 52.9]                      # a frame inside Lorne
+    view = places.seen(box)
+    assert view[1] < 45.5 and view[0] < box[0] and view[2] > box[2] and view[3] > box[3]
+    runs = places.context(box, g, home=["c:Lorne", "c:Sudmark", "c:Longa"])["home_borders"]
+    assert any(all(45.5 <= y <= 47.5 for _, y in r) for r in runs)              # Sudmark, on screen under the frame
+    assert [[0, 46], [40, 46]] in runs and [[40, 48], [0, 48]] in runs        # Longa's long edges cross the screen,
+    assert all(len(r) > 1 and all(abs(y) <= 85 for _, y in r) for r in runs)  # though both their ends are off it
+
+
+def test_islands_too_small_to_see_get_no_border(tmp_path):
+    # Canada's hook (Nov 30): hundreds of Arctic islands, a few dots each, drew a white scribble
+    g = gazetteer(tmp_path, {"Isles": ([10, 50, 14, 53], "IS", 1)})
+    shape = json.loads((tmp_path / "shapes.json").read_text())
+    shape["c:Isles"]["coordinates"].append(square(15, 50, 15.02, 50.02)["coordinates"][0])
+    (tmp_path / "shapes.json").write_text(json.dumps(shape))
+    g._shapes = None
+    runs = places.context([0, 40, 24, 60], g, home=["c:Isles"])["home_borders"]   # 24 wide: under 0.2 is too small
+    assert runs and not any(x > 14.5 for r in runs for x, _ in r)
+    near = places.context([14.9, 49.9, 15.1, 50.1], g, home=["c:Isles"])["home_borders"]
+    assert any(x > 14.5 for r in near for x, _ in r)                              # close up, the islet is drawn
+
+
+def test_a_town_found_by_another_of_its_names_loses_to_one_called_that(tmp_path):
+    # Nov 30: GeoNames lists "Venice" among Dayton's other names, and Dayton (135,000) is bigger than Venice's
+    # historic centre (51,000), so "Venice" pinned Ohio. Odessa stays Odesa: Ukraine's is 8 times Texas's.
+    g = gazetteer(tmp_path, {}, towns=[["Dayton", "Dayton", ["Venice"], 39.76, -84.19, "US", 135_512, "PPLA2"],
+                                       ["Venice", "Venice", ["Venezia"], 45.44, 12.33, "IT", 51_298, "PPLA"],
+                                       ["Odesa", "Odesa", ["Odessa"], 46.48, 30.73, "UA", 907_000, "PPLA"],
+                                       ["Odessa", "Odessa", [], 31.85, -102.37, "US", 114_428, "PPLA2"]])
+    assert g.lookup("Venice", ["point"], None)["iso2"] == "IT"
+    assert g.lookup("Venezia", ["point"], None)["iso2"] == "IT"
+    assert g.lookup("Odessa", ["point"], None)["iso2"] == "UA"
+    assert g.lookup("Venice", ["point"], "US")["name"] == "Dayton"        # the event's own country still comes first
+
+
+def test_a_countrys_frame_is_its_main_land_not_its_far_off_parts(tmp_path):
+    # Nov 30: France's frame ran from French Guiana to Reunion, Norway's from Bouvet Island to Svalbard
+    g = gazetteer(tmp_path, {"Gallia": ([0, 40, 10, 50], "GA", 1)})
+    sh = json.loads((tmp_path / "shapes.json").read_text())
+    part = lambda *b: square(*b)["coordinates"][0]
+    sh["c:Gallia"]["coordinates"] += [part(10.5, 41, 11.5, 42),        # an island 40 km off: Corsica, kept
+                                      part(-60, 4, -59, 5),            # an overseas territory: French Guiana, not
+                                      part(4, 37.4, 4.1, 37.5),        # a speck 280 km off: never stretches it
+                                      part(30, 40, 37, 47)]            # half the mainland's size, far: Malaysia's Borneo
+    (tmp_path / "shapes.json").write_text(json.dumps(sh))
+    g._shapes = None
+    c = dict(g.countries[0], kind="country", shape="c:Gallia")
+    f = places.frame([c], g)
+    assert places.in_box(f, 11.4, 41.9) and places.in_box(f, 36.9, 46.9) and places.in_box(f, 0.1, 49.9)
+    assert not places.in_box(f, -59.5, 4.5) and f[1] > 37.5
+    one = dict(c, lng=40.0, lat=60.0)                                   # a label point off every part is kept in
+    assert places.in_box(places.frame([one], g), 40.0, 60.0)
+
+
+def test_the_border_is_the_country_each_place_is_in(tmp_path):
+    g = gazetteer(tmp_path, {"Lorne": ([10, 50, 14, 53], "LR", 5), "Tormac": ([14, 50, 18, 53], "TM", 2),
+                             "Rock": ([30, 30, 30.1, 30.1], "LR", 1), "Base": ([20, 40, 21, 41], "-99", 1)})
+    town = lambda lat, lng, iso2=None: dict(kind="point", lat=lat, lng=lng, iso2=iso2)
+    assert places.homes([town(51.5, 12.0)], g) == ["c:Lorne"]                         # inside Lorne
+    assert places.homes([town(51.0, 18.2, "TM")], g) == ["c:Tormac"]                  # a port just off its coast
+    # Narva (Nov 30): on the border river, inside Russia's simplified outline, but its record says Estonia
+    assert places.homes([town(51.5, 13.9, "TM")], g) == ["c:Tormac"]
+    assert places.homes([town(49.0, 12.0, "LR")], g) == ["c:Lorne"]                   # the bigger of two with "LR"
+    assert places.homes([town(30.05, 30.05, "LR")], g) == ["c:Rock"]                  # unless the other holds it
+    assert places.homes([town(49.0, 12.0)], g, iso2="TM") == ["c:Tormac"]            # the event's country, last
+    assert places.homes([town(49.0, 12.0, "-99")], g) == []                           # no code is no country
+    assert places.homes([town(45.0, 0.0)], g) == []                                   # out at sea, no country named
+    assert places.homes([dict(kind="sea", lat=51.5, lng=12.0)], g) == []              # a sea has no country
+    lorne = dict(kind="country", lat=51.5, lng=12.0, shape="c:Lorne")
+    assert places.homes([town(51.5, 16.0), lorne, town(51.0, 11.0)], g) == ["c:Tormac", "c:Lorne"]
+    assert places.homes([lorne], g, drawn="c:Lorne") == []      # a locate of Lorne outlines it itself, as it is said
+
+
+def test_the_hook_borders_only_the_country_the_event_names(geo):
+    at = lambda **e: plan.hook_map(dict(dict(lat=51.5, lng=12.0), **e), geo)["context"]["home_borders"]
+    assert at(location_name="Lorne", country="Lorne")
+    assert at(location_name="Varsel, Lorne", country="Lorne")
+    assert at(location_name="Varsel", country="Republic of Lorne")
+    # the pin lies in Lorne, but these events name no country: no border at all, never Lorne's
+    assert at(location_name="European Union", country="European Union") == []
+    assert at(location_name="Global", country="Global") == []
+    assert at(location_name="Varsel") == []
+
+
+def test_the_screen_layout_python_assumes_matches_the_renderer():
+    # places.seen() mirrors render/src/style.js (L, W, H) and map.js projectionFor; a change there must come here.
+    style = (paths.CODE / "render" / "src" / "style.js").read_text()
+    mapjs = (paths.CODE / "render" / "src" / "map.js").read_text()
+    num = lambda pat, text: int(re.search(pat, text).group(1))
+    assert places.CANVAS_W == num(r"export const W = (\d+);", style)
+    assert places.CANVAS_H == num(r"export const H = (\d+);", style)
+    assert places.FIT_LEFT == num(r"\bleft: (\d+)", style) and places.FIT_RIGHT == num(r"\bright: (\d+)", style)
+    fit = re.search(r"fitExtent\(\[\[L\.left, top \+ (\d+)\], \[L\.right, bottom - (\d+)\]\]", mapjs)
+    assert fit and int(fit.group(1)) == 18
+    assert places.FIT_BOTTOM == num(r"\bbottom: (\d+)", style) - int(fit.group(2))
 
 
 def test_contains_and_in_box():
@@ -518,6 +634,8 @@ def test_map_beat_gets_its_place_frame_and_context(tmp_path, geo, no_portraits):
     assert places.in_box(mb["map"]["frame"], p["lng"], p["lat"])
     assert "Varsel" not in [t["name"] for t in mb["map"]["context"]["towns"]]
     assert mb["illustration"] and pl["beats"][0]["map"]["frame"]
+    runs = mb["map"]["context"]["home_borders"]                  # Varsel's country, Lorne, and not Tormac next door
+    assert runs and all(10 <= x <= 14 for r in runs for x, _ in r)
 
 
 def test_map_beat_whose_place_isnt_found_becomes_a_headline(tmp_path, geo, no_portraits):

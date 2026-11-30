@@ -186,7 +186,9 @@ def _map(beat: dict, event: dict, g) -> tuple[dict | None, list[str]]:
         found = found[:1]
     outline = g.shape(found[0].get("shape")) if shot == "map_locate" and found[0].get("shape") else None
     box = places.frame(found, g)
-    ctx = places.context(box, g, skip=[(p["lng"], p["lat"]) for p in found])
+    home = places.homes(found, g, iso2=g.iso2_of(str(event.get("country") or "")),
+                        drawn=found[0].get("shape") if outline else None)
+    ctx = places.context(box, g, skip=[(p["lng"], p["lat"]) for p in found], home=home)
     return dict(shot=shot, frame=box, context=ctx, lakes=g.lakes(box), outline=outline, label=bl.get("label") or "",
                 places=[dict(name=p["name"], lat=p["lat"], lng=p["lng"], kind=p["kind"], how=p["how"], found=p.get("found"))
                         for p in found]), missing
@@ -201,7 +203,11 @@ def hook_map(event: dict, g) -> dict | None:
     loc = str(event.get("location_name") or "")
     hit = g.lookup(loc, ["country"], None) if loc else None
     box = places.frame([dict(hit, shape=hit.get("id"))], g) if hit else places.point_box(lat, lng, 320)
-    return dict(frame=box, context=places.context(box, g, skip=[(lng, lat)]), lakes=g.lakes(box),
+    # The border drawn is the event's country: the one its location names, else its country field. An event
+    # that names no country ("European Union", "Global") gets none, never the country its pin happens to be in.
+    named = hit or (g.lookup(str(event.get("country") or ""), ["country"], None) if event.get("country") else None)
+    home = [named["id"]] if named else []
+    return dict(frame=box, context=places.context(box, g, skip=[(lng, lat)], home=home), lakes=g.lakes(box),
                 places=[dict(name=loc, lat=lat, lng=lng)], outline=None)
 
 

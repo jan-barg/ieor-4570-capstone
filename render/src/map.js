@@ -117,25 +117,30 @@ function keepBoxes(ctx, pins) {
 const hits = (a, b, pad = 2) => a[0] < b[2] + pad && b[0] < a[2] + pad && a[1] < b[3] + pad && b[1] < a[3] + pad;
 const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
 
-// Borders, country names and a few big towns (plan.py, places.context), so a pin is never alone. A name
-// that would touch a pin, its label or a name already placed is left out (pins first, then countries,
-// then towns), and a country already named by a pin is not named twice.
+// The story's own country's border, country names and a few big towns (plan.py, places.context), so a pin is
+// never alone. Only the story's countries get a border, bright (Jan, Nov 30: "Spain only"); a plan from before
+// then has `borders` instead, which is not drawn. A name that would touch a pin, its label or a name already
+// placed is left out (pins first, then countries, then towns), and a country already named by a pin is not
+// named twice.
 function drawContext(ctx, proj, top, context, pins, bottom = L.bottom) {
   if (!context) return;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, top, W, H - top);
   ctx.clip();
-  ctx.fillStyle = 'rgba(243,238,225,0.72)';
-  for (const run of context.borders || []) {
+  ctx.fillStyle = 'rgba(243,238,225,0.95)';
+  // The runs reach past the screen (places.seen): a segment wholly off one side is skipped, its dots still counted.
+  for (const run of context.home_borders || []) {
     let carry = 0;
     for (let i = 1; i < run.length; i++) {
       const a = proj(run[i - 1]), b = proj(run[i]);
       if (!a || !b) continue;
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let d = carry; d < len; d += 2.6) {
+      if (!Number.isFinite(len)) continue;
+      const off = (a[0] < 0 && b[0] < 0) || (a[0] > W && b[0] > W) || (a[1] < top && b[1] < top) || (a[1] > H && b[1] > H);
+      for (let d = carry; !off && d < len; d += 2.6) {
         ctx.beginPath();
-        ctx.arc(a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len, 0.65, 0, 6.283);
+        ctx.arc(a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len, 0.85, 0, 6.283);
         ctx.fill();
       }
       carry = ((carry - len) % 2.6 + 2.6) % 2.6;
