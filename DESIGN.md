@@ -8,9 +8,9 @@ Stringer is an agentic short-form content site that intakes worldwide news from 
 
 The video generation runs a pre-determined chain of steps, calling subagents step-by-step and checking their outputs programmatically and via LLM judges, and works as follows:
 
-Every time someone visits the site, and the pulled event list is older than 5 minutes, the website uses the MTS API to pull current events. Eligible events (Severity 2+, 7+ reports) pass through an LLM filter gate, which declines stories involving children under 13 being the main victim of a situation (policy choice). Events let through appear on the event list, with their headlines. For each of those, a user can start a video generation job.
+Every time someone visits the site, and the pulled event list is older than 5 minutes, the website uses the MTS API to pull current events. Eligible events (Severity 2+, 7+ reports) pass through an LLM filter gate, which declines stories involving children under 13 being the main victim of a situation (policy choice). Events let through appear on the event list, with their headlines. 
 
-Once this process is started, it works as below:
+Video job works as below:
 ![Video job flow](docs/design/diagram-1.png)
 
 From there, a story file is assembled:
@@ -31,7 +31,7 @@ Finally, the video is assembled:
 
 ## 3. Evaluation
 
-The development of the agent and ensuring it holds up with the user story was achieved through both hill-climbing and judgment calls of my own. For much of the agent flow, I used a hill-climbing approach that entailed comparing different models as the first step, then prompt-tuning subsequently until the results were satisfactory. All this was done on a pre-made set of evals with frozen inputs for fair comparison. This part omits the tailoring process of some parts due to word-limit constraints. Selected hill-climbing and tuning steps are described below. A full write-up of the process is available at https://stringer-web-gbekzxdiya-ue.a.run.app/tuning
+To ensure Stringer holds up with the user story, I used a hill-climbing approach that entailed comparing different models as the first step, then prompt-tuning until the results were satisfactory. All this was done on a pre-made set of evals with frozen inputs for fair comparison. A full write-up of the process is available at https://stringer-web-gbekzxdiya-ue.a.run.app/tuning
 
 
 ### Lens (side picker):
@@ -69,11 +69,19 @@ Already being tracked:
 - viewer reports
 
 In the case of scaling, what I would track:
-- Watches per video, video watchthrough rate - to find where people lose interest and iterate on the animation part
-- Narrative balance - how often one of the sides comes up empty to iterate on improving the side-balancing step
-- Cost per view - a video is made once, but can be watched multiple times. At 30+ views per video, I'd already be at below 1 cent per view. 
+- Watches per video, video watchthrough rate; to find where people lose interest and iterate on the animation part
+- Narrative balance; how often one of the sides comes up empty to iterate on improving the side-balancing step
+- Cost per view; a video is made once, but can be watched multiple times. At 30+ views per video, I'd already be at below 1 cent per view. 
 - GCP usage cost
 
 I'd consider adding advertisements as a source of revenue. 
 
 ## 6. Risks
+
+I was most unsure of how to make the video-generation work. Initial thought was to have a powerful model write animation code, but decided the cost/time wasn't viable. First approach involved solely using a predetermined set of beat templates. To spice it up, I decided to try cheap-model-written short scene animation to put into the video. Custom animation drew in 8 of 9 live videos, about 4.4¢ each. Falls back to default beat if it fails.
+
+Another issue for me was picking must-have facts. I have no media/journalism training. I decided on an eval metric that doesn't penalize adding extra side facts, but only focuses on the ones I deemed to be important on test stories.
+
+## 7. Concept map
+
+![Class concepts](docs/design/diagram-6.png)

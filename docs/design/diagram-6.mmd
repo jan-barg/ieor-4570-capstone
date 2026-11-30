@@ -1,0 +1,16 @@
+block-beta
+  columns 3
+  h1["Concept"] h2["Group"] h3["Where in Stringer"]
+  r1a["Guardrails"] r1b["Tools and Harnesses"] r1c["Programmatic eligibility rules, LLM checks child-victim rule.<br>Cost capped at 5 USD. Fact check drops unsupported claims."]
+  r2a["Human-in-the-loop approval"] r2b["Tools and Harnesses"] r2c["A video can only start on user clicking button,<br>videos that get reported stay hidden until admin review"]
+  r3a["Structured output"] r3b["Tools and Harnesses"] r3c["Every reply from a model must fit a JSON schema,<br>with one retry or a code fallback / clean stop"]
+  r4a["Router"] r4b["Multi-Agent"] r4c["Lens agent picks two sides of each story,<br>which informs how the search agent routes queries"]
+  r5a["Parallel fan-out"] r5b["Multi-Agent"] r5c["Searches and article readers run at the same time.<br>Blindspot judge agent, framing agent and fact checker<br>run alongside each other"]
+  r6a["Generator/critic"] r6b["Multi-Agent"] r6c["Script writer agent drafts, code and LLM critics check,<br>one rewrite allowed"]
+  r7a["Running code in a sandbox"] r7b["Coding Agents"] r7c["Model-written animation code runs in a sandbox,<br>only JPEG frames returned"]
+  r8a["Model-as-a-judge"] r8b["Evaluation"] r8c["LLM judges check facts in the video gen process;<br>coverage and framing LLM judges used in eval suite"]
+  r9a["Offline eval suite"] r9b["Evaluation"] r9c["13 step evals on 40 frozen stories"]
+  r10a["Hill-climbing"] r10b["Evaluation"] r10c["161 runs with one change per round,<br>shown on the /tuning page"]
+  r11a["Tracing and monitoring"] r11b["Observability"] r11c["One Langfuse trace per video, one span per step"]
+  classDef head fill:#e4e4e7,stroke:#a1a1aa,font-weight:bold
+  class h1,h2,h3 head
