@@ -1,0 +1,7 @@
+flowchart TD
+  R["Each of the articles is read in full by one subagent, producing Fact Cards (most important facts, along with their direct quote)"] --> M["An aggregator agent intakes all Fact Cards and merges them into Claims (groups of fact cards referring to the same fact)"]
+  M --> PAR
+  subgraph PAR["In parallel"]
+    A1["an agent looks at the Claims and finds disagreements between those, creating pairs of claims"] --> A2["a conflict verifier agent checks if those really disagree. If so, this is noted in the story file"]
+    B1["Code marks what side reports what claims. This goes into the story file."] --> B2["Subagents judge if a claim is a blindspot for a side, and create framing opints of how each side tells it."]
+  end

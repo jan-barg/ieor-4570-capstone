@@ -1,0 +1,9 @@
+flowchart TD
+  W1["Facts from the checked story file are fed to a writer model"] --> W2["Writer drafts the beats"]
+  W2 --> C1["Code checks length & screen text"]
+  W2 --> C2["Line check model checks if each line in the script is backed up by facts and quotes"]
+  W2 --> C3["Loaded words judge checks if the wording in the video leans towards one of the sides"]
+  C1 & C2 & C3 --> FB["In case of problems, feedback is given to the writer model for a rewrite of the script (max. 1 retry round)"]
+  FB -.-> W2
+  FB --> X["If problems persist, problematic beats are cut or video is rejected"]
+  FB --> Y["Otherwise, script is saved as a json file"]

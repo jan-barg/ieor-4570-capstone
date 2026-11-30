@@ -1,0 +1,10 @@
+flowchart TD
+  S["Script"] --> A1["Voice director agent shapes the tone by adding voice model flags like [serious] or [short pause]"]
+  A1 --> A2["ElevenLabs TTS generates the narration"]
+  A2 --> A3["Frame plan is assembled to match voice timing"]
+  A3 --> R["Renderer uses Remotion inside a Cloud Run job to assemble the video"]
+  R --> F["Video is put on the feed"]
+  S --> B1["3 Animation agents write a custom animation depicting part of the story"]
+  B1 --> B2["the animation code is run in a sandbox and JPEG Frames are returned"]
+  B2 --> A3
+  A2 -.-> B2

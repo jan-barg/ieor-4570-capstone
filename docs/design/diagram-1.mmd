@@ -1,0 +1,7 @@
+flowchart TD
+  E["Video generation job"] --> S["An LLM sees headline, summary, place, source outlets and decides on side split (e.g. US left/right, Pro-Ukraine/Pro-Russia, no real split)"]
+  E --> F["In the meantime, another agent checks previous 7 days' videos in the feed to see if this is a followup to a previously reported story (In that case, the videos are linked together)"]
+  S --> Q["A query writer words the article searches, which get passed to Tavily and The Guardian API"]
+  Q --> J["An LLM judge considers if retrieved articles actually pertain to the story being investigated."]
+  J --> B["If one side of the story has weak coverage, code triggers another search to try and balance the viewpoints"]
+  B --> P["At most 10 articles are picked programatically to serve as a source for the video."]
