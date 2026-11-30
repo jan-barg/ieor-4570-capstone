@@ -73,7 +73,8 @@ PAGES = {"/": "atlas/landing.html", "/feed": "feed/front.html", "/progress": "fe
          "/admin": "feed/admin.html", "/tuning": "atlas/tuning.html"}
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
          ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".json": "application/json",
-         ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"}
+         ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
+         ".ico": "image/x-icon"}
 SAFE_PATH = re.compile(r"[A-Za-z0-9_./-]+")
 
 
@@ -917,11 +918,8 @@ def handler_for(site: Site):
             cookie = visitor if new else None
             if u.path == "/healthz":
                 return self._send(200, "ok", "text/plain")
-            if u.path == "/favicon.ico":                 # the pages have none; say so without a 404
-                self.send_response(204)
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.end_headers()
-                return
+            if u.path == "/favicon.ico":                 # browsers ask at the root; the pages link the SVG too
+                return self._static("icons/favicon.ico")
             if u.path.startswith("/static/"):
                 return self._static(u.path[len("/static/"):])
             if u.path.startswith("/media/"):

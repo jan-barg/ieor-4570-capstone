@@ -311,7 +311,12 @@ def test_static_files_are_gzipped_cached_and_safe(monkeypatch, tmp_path, serve):
     for bad in ("/static/../server.py", "/static/feed/../../server.py", "/static/%2e%2e/server.py",
                 "/static/feed/js/nothing.js"):
         assert call(url, bad)[0] == 404, bad
-    assert call(url, "/favicon.ico")[0] == 204
+    code, h, body = call(url, "/favicon.ico")
+    assert code == 200 and h["Content-Type"] == "image/x-icon" and body[:4] == b"\x00\x00\x01\x00"
+    code, h, _ = call(url, "/static/icons/icon.svg")
+    assert code == 200 and h["Content-Type"] == "image/svg+xml"
+    for rel in server.PAGES.values():                                       # every page shows the S in its tab
+        assert 'href="/static/icons/icon.svg"' in (server.STATIC / rel).read_text(), rel
     assert call(url, "/front.html")[0] == 200                               # old names go to the new ones
 
 
@@ -330,7 +335,9 @@ def test_no_video_frames_in_the_repo():
     """The designs' media/ folders hold frames from real videos; only code and fonts were copied."""
     files = [p for p in server.STATIC.rglob("*") if p.is_file()]
     assert files and not [p for p in files if "media" in p.relative_to(server.STATIC).parts]
-    assert not [p for p in files if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".mp4", ".webm", ".gif")]
+    drawn = {server.STATIC / "icons" / "apple-touch-icon.png"}                # the site icon, not a frame
+    assert not [p for p in files if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".mp4", ".webm", ".gif")
+                and p not in drawn]
 
 
 # ---- the Cloud Run job's uploads ---------------------------------------------------------------------------------
